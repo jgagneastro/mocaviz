@@ -1,7 +1,9 @@
-"""Distance envelopes of the actual spatial Gaussian-mixture components."""
+"""Distance windows for target and association eligibility."""
 
-# Adapted from banyan_sigma_moca_wrapper.distance.
+# Adapted from the distance policy in banyan_sigma_moca_wrapper.
 # Copyright (c) 2026 Jonathan Gagné. MIT license, see LICENSE.
+
+import math
 
 import numpy as np
 
@@ -94,3 +96,13 @@ def apply_spatial_distance_bounds(models):
     upper[group_names == "FIELD"] = np.inf
     models["DISTANCE_MIN"] = lower[groups]
     models["DISTANCE_MAX"] = upper[groups]
+
+
+def observed_distance_bounds(distance, uncertainty):
+    """Expand the target's 3-sigma distance interval as in the local runner."""
+    if any(value is None or not math.isfinite(value) or value <= 0
+           for value in (distance, uncertainty)):
+        return 0.0, 250.0
+    minimum = max(0.0, 0.9 * (distance - 3.0 * uncertainty) - 10.0)
+    maximum = max(75.0, 1.1 * (distance + 3.0 * uncertainty) + 10.0)
+    return minimum, maximum

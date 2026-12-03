@@ -232,7 +232,7 @@ function buildBanyanSigmaPayload() {
       use_psi: bsigEl["bsig-use-psi"].checked,
       unit_priors: bsigEl["bsig-unit-priors"].checked,
       no_xyz: bsigEl["bsig-no-xyz"].checked,
-      limit_parallax_5sigma: bsigEl["bsig-limit-parallax-range"].checked,
+      use_automatic_distance_range: bsigEl["bsig-limit-parallax-range"].checked,
       use_manual_distance_range: bsigEl["bsig-use-manual-range"].checked,
       distance_range_min_pc: nullableNumber(bsigEl["bsig-range-min"].value),
       distance_range_max_pc: nullableNumber(bsigEl["bsig-range-max"].value),
@@ -392,7 +392,7 @@ function renderBanyanSigmaInputTable() {
     ["e_Parallax", bsigEl["bsig-distance-mode"].value === "plx" ? obs.eplx : ""],
     ["Distance", bsigEl["bsig-distance-mode"].value === "dist" ? obs.dist : ""],
     ["e_Distance", bsigEl["bsig-distance-mode"].value === "dist" ? obs.edist : ""],
-    ["5-sigma parallax range", bsigEl["bsig-limit-parallax-range"].checked ? "on" : "off"],
+    ["Automatic distance range", bsigEl["bsig-limit-parallax-range"].checked ? "on" : "off"],
     ["Manual distance range", bsigEl["bsig-use-manual-range"].checked ? formatBanyanSigmaManualRange() : "off"],
     ["PSI", bsigEl["bsig-use-psi"].checked ? "on" : "off"],
   ].map(([key, value]) => ({ key, value }));
@@ -417,12 +417,11 @@ function formatBanyanSigmaManualRange() {
 function formatBanyanSigmaDistanceFilter(filter) {
   if (!filter?.applied) return "";
   const sourceLabels = {
-    parallax_5sigma: "5-sigma parallax range",
+    automatic: "expanded distance range",
     manual: "manual distance range",
-    "parallax_5sigma+manual": "combined distance range",
+    "automatic+manual": "combined distance range",
   };
   const label = sourceLabels[filter.source] || "distance range";
-  if (filter.upper_unbounded) return `${label}: >= ${formatNumber(filter.min_pc, 2)} pc`;
   return `${label}: ${formatNumber(filter.min_pc, 2)}-${formatNumber(filter.max_pc, 2)} pc`;
 }
 

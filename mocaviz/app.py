@@ -620,19 +620,7 @@ BD_EVOLUTION_SPT_AXIS = [
 ]
 BANYAN_SIGMA_DEFAULT_TOP_N = int(os.environ.get("BANYAN_SIGMA_DEFAULT_TOP_N", "4"))
 BANYAN_SIGMA_MAX_TOP_N = int(os.environ.get("BANYAN_SIGMA_MAX_TOP_N", "50"))
-BANYAN_SIGMA_CACHE_SCHEMA = "banyan-sigma-web-v4"
-BANYAN_SIGMA_DISTANCE_RANGE_UNBOUNDED_MAX_PC = float(
-    os.environ.get("BANYAN_SIGMA_DISTANCE_RANGE_UNBOUNDED_MAX_PC", "1000000000")
-)
-BANYAN_SIGMA_PARALLAX_RANGE_INFLATE_PERCENT = float(
-    os.environ.get("BANYAN_SIGMA_PARALLAX_RANGE_INFLATE_PERCENT", "10")
-)
-BANYAN_SIGMA_PARALLAX_RANGE_INFLATE_PC = float(
-    os.environ.get("BANYAN_SIGMA_PARALLAX_RANGE_INFLATE_PC", "10")
-)
-BANYAN_SIGMA_PARALLAX_RANGE_MIN_UPPER_PC = float(
-    os.environ.get("BANYAN_SIGMA_PARALLAX_RANGE_MIN_UPPER_PC", "75")
-)
+BANYAN_SIGMA_CACHE_SCHEMA = "banyan-sigma-web-v5"
 XYZUVW_C_VALUE = 8.0
 XYZUVW_MAX_OBJECTS = int(os.environ.get("XYZUVW_FAST_MAX_OBJECTS", "60000"))
 XYZUVW_MODEL_GRID_POINTS = int(os.environ.get("XYZUVW_FAST_MODEL_GRID_POINTS", "48"))
@@ -31369,61 +31357,36 @@ def _banyan_sigma_distance_filter(
     options: Mapping[str, Any],
     distance_mode: str,
 ) -> tuple[list[float] | None, dict[str, Any]]:
-    parallax_enabled = _banyan_sigma_truthy_option(options, "limit_parallax_5sigma", False)
-    manual_enabled = _banyan_sigma_truthy_option(options, "use_manual_distance_range", False)
+    from mocaviz.banyan_sigma_distance import observed_distance_bounds
+
+    automatic_enabled = _banyan_sigma_truthy_option(
+        options,
+        "use_automatic_distance_range",
+        _banyan_sigma_truthy_option(options, "limit_parallax_5sigma"),
+    )
+    manual_enabled = _banyan_sigma_truthy_option(options, "use_manual_distance_range")
     meta: dict[str, Any] = {
-        "limit_parallax_5sigma": parallax_enabled,
+        "use_automatic_distance_range": automatic_enabled,
         "use_manual_distance_range": manual_enabled,
         "applied": False,
         "source": None,
         "min_pc": None,
         "max_pc": None,
-        "upper_unbounded": False,
-        "notes": [],
     }
     ranges: list[dict[str, Any]] = []
 
-    if parallax_enabled and distance_mode == "plx":
-        plx = observables.get("plx")
-        eplx = observables.get("eplx")
-        if plx is not None and eplx is not None and plx > 0 and eplx > 0:
-            high_plx = plx + 5.0 * eplx
-            low_plx = plx - 5.0 * eplx
-            if high_plx > 0:
-                raw_min_pc = 1000.0 / high_plx
-                if low_plx > 0:
-                    raw_max_pc = 1000.0 / low_plx
-                    upper_unbounded = False
-                else:
-                    raw_max_pc = BANYAN_SIGMA_DISTANCE_RANGE_UNBOUNDED_MAX_PC
-                    upper_unbounded = True
-                    meta["notes"].append("The 5-sigma lower parallax bound is non-positive, so only the near-distance bound is applied.")
-                min_pc = max(
-                    raw_min_pc * (1.0 - BANYAN_SIGMA_PARALLAX_RANGE_INFLATE_PERCENT / 100.0)
-                    - BANYAN_SIGMA_PARALLAX_RANGE_INFLATE_PC,
-                    0.0,
-                )
-                if upper_unbounded:
-                    max_pc = raw_max_pc
-                else:
-                    max_pc = max(
-                        raw_max_pc * (1.0 + BANYAN_SIGMA_PARALLAX_RANGE_INFLATE_PERCENT / 100.0)
-                        + BANYAN_SIGMA_PARALLAX_RANGE_INFLATE_PC,
-                        BANYAN_SIGMA_PARALLAX_RANGE_MIN_UPPER_PC,
-                    )
-                ranges.append({
-                    "source": "parallax_5sigma",
-                    "min_pc": float(min_pc),
-                    "max_pc": float(max_pc),
-                    "upper_unbounded": upper_unbounded,
-                    "raw_min_pc": float(raw_min_pc),
-                    "raw_max_pc": float(raw_max_pc),
-                    "inflate_percent": BANYAN_SIGMA_PARALLAX_RANGE_INFLATE_PERCENT,
-                    "inflate_pc": BANYAN_SIGMA_PARALLAX_RANGE_INFLATE_PC,
-                    "minimum_upper_pc": BANYAN_SIGMA_PARALLAX_RANGE_MIN_UPPER_PC,
-                })
-        else:
-            meta["notes"].append("The parallax 5-sigma filter requires positive PLX and EPLX values.")
+    if automatic_enabled:
+        distance, uncertainty = observables.get("dist"), observables.get("edist")
+        # The local runner can use an available distance for pruning in PM-only runs.
+        has_distance = (distance or 0.0) > 0 and (uncertainty or 0.0) > 0
+        if distance_mode == "plx" or (distance_mode != "dist" and not has_distance):
+            parallax, parallax_error = observables.get("plx"), observables.get("eplx")
+            distance, uncertainty = None, None
+            if (parallax or 0.0) > 0 and (parallax_error or 0.0) > 0:
+                distance = 1000.0 / parallax
+                uncertainty = distance * (parallax_error / parallax)
+        minimum, maximum = observed_distance_bounds(distance, uncertainty)
+        ranges.append({"source": "automatic", "min_pc": minimum, "max_pc": maximum})
 
     if manual_enabled:
         min_pc = _banyan_sigma_first_finite(
@@ -31450,7 +31413,6 @@ def _banyan_sigma_distance_filter(
             "source": "manual",
             "min_pc": float(min_pc),
             "max_pc": float(max_pc),
-            "upper_unbounded": False,
         })
 
     if not ranges:
@@ -31462,18 +31424,11 @@ def _banyan_sigma_distance_filter(
         sources = ", ".join(str(row["source"]) for row in ranges)
         raise ValueError(f"distance range filters have an empty intersection ({sources})")
 
-    upper_unbounded = any(row.get("upper_unbounded") for row in ranges) and math.isclose(
-        max_pc,
-        BANYAN_SIGMA_DISTANCE_RANGE_UNBOUNDED_MAX_PC,
-        rel_tol=0,
-        abs_tol=1,
-    )
     meta.update({
         "applied": True,
         "source": "+".join(str(row["source"]) for row in ranges),
         "min_pc": min_pc,
         "max_pc": max_pc,
-        "upper_unbounded": upper_unbounded,
         "range_components": ranges,
     })
     return [min_pc, max_pc], meta
@@ -35655,8 +35610,13 @@ def banyan_sigma_run():
     payload = request.get_json(silent=True) or {}
     try:
         if args.get("mock") in {"1", "true", "yes"}:
+            observables = _mock_banyan_sigma_object()["observables"]
+            options = payload.get("options") if isinstance(payload.get("options"), Mapping) else payload
+            distance_mode = str(options.get("distance_mode") or "").strip().lower()
+            _, distance_filter = _banyan_sigma_distance_filter(observables, options, distance_mode)
+            tested_count = 91 if distance_filter["applied"] else 7697
             result = {
-                "observables": _mock_banyan_sigma_object()["observables"],
+                "observables": observables,
                 "used_observables": ["RA", "DEC", "PMRA", "PMDEC", "PLX", "RV"],
                 "summary": {
                     "ya_probability": 0.998,
@@ -35679,17 +35639,12 @@ def banyan_sigma_run():
                     "query_seconds": 0.0,
                     "hypothesis_count": 7697,
                     "component_count": 11412,
-                    "distance_filter": {
-                        "applied": True,
-                        "source": "parallax_5sigma",
-                        "min_pc": 0.0,
-                        "max_pc": 75.0,
-                    },
+                    "distance_filter": distance_filter,
                     "hypothesis_filter": {
-                        "applied": True,
-                        "tested_count": 91,
+                        "applied": distance_filter["applied"],
+                        "tested_count": tested_count,
                         "total_count": 7697,
-                        "excluded_count": 7606,
+                        "excluded_count": 7697 - tested_count,
                     },
                     "mock": True,
                 },
