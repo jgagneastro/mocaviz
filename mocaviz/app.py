@@ -620,7 +620,7 @@ BD_EVOLUTION_SPT_AXIS = [
 ]
 BANYAN_SIGMA_DEFAULT_TOP_N = int(os.environ.get("BANYAN_SIGMA_DEFAULT_TOP_N", "4"))
 BANYAN_SIGMA_MAX_TOP_N = int(os.environ.get("BANYAN_SIGMA_MAX_TOP_N", "50"))
-BANYAN_SIGMA_CACHE_SCHEMA = "banyan-sigma-web-v3"
+BANYAN_SIGMA_CACHE_SCHEMA = "banyan-sigma-web-v4"
 BANYAN_SIGMA_DISTANCE_RANGE_UNBOUNDED_MAX_PC = float(
     os.environ.get("BANYAN_SIGMA_DISTANCE_RANGE_UNBOUNDED_MAX_PC", "1000000000")
 )
@@ -31369,7 +31369,7 @@ def _banyan_sigma_distance_filter(
     options: Mapping[str, Any],
     distance_mode: str,
 ) -> tuple[list[float] | None, dict[str, Any]]:
-    parallax_enabled = _banyan_sigma_truthy_option(options, "limit_parallax_5sigma", True)
+    parallax_enabled = _banyan_sigma_truthy_option(options, "limit_parallax_5sigma", False)
     manual_enabled = _banyan_sigma_truthy_option(options, "use_manual_distance_range", False)
     meta: dict[str, Any] = {
         "limit_parallax_5sigma": parallax_enabled,
@@ -31486,28 +31486,22 @@ def _banyan_sigma_hypothesis_info() -> dict[str, Any]:
 
     import banyan_sigma.core as banyan_core
     from astropy.table import Table
+    from mocaviz.banyan_sigma_distance import apply_spatial_distance_bounds
 
     model_path = Path(banyan_core.__file__).resolve().parent / "data" / "banyan_sigma_parameters.fits"
     table = Table.read(model_path, format="fits")
-    names: list[str] = []
-    seen: set[str] = set()
-    distance_components: dict[str, list[tuple[float, float]]] = {}
-    for row in table:
-        raw_name = row["NAME"]
-        name = str(raw_name.decode("utf-8") if hasattr(raw_name, "decode") else raw_name).strip().upper()
-        if name and name not in seen:
-            seen.add(name)
-            names.append(name)
-        if name and "DISTANCE_MIN" in table.colnames and "DISTANCE_MAX" in table.colnames:
-            dmin = _banyan_sigma_finite(row["DISTANCE_MIN"])
-            dmax = _banyan_sigma_finite(row["DISTANCE_MAX"])
-            if dmin is not None and dmax is not None:
-                distance_components.setdefault(name, []).append((dmin, dmax))
+    apply_spatial_distance_bounds(table)
+    names = np.char.strip(np.asarray(table["NAME"]).astype(str))
+    distance_bounds = {
+        name: (float(low), float(high))
+        for name, low, high in zip(names, table["DISTANCE_MIN"], table["DISTANCE_MAX"])
+    }
     _BANYAN_HYPOTHESES_CACHE = {
-        "hypotheses": names,
-        "hypothesis_count": len(names),
+        "hypotheses": list(distance_bounds),
+        "hypothesis_count": len(distance_bounds),
         "component_count": int(len(table)),
-        "distance_components": distance_components,
+        "distance_bounds": distance_bounds,
+        "models": table,
         "model_path": str(model_path),
         "model_mtime": datetime.fromtimestamp(model_path.stat().st_mtime).isoformat(timespec="seconds"),
     }
@@ -31532,16 +31526,10 @@ def _banyan_sigma_hypothesis_filter_meta(
     if min_pc is None or max_pc is None:
         return meta
 
-    distance_components = model_info.get("distance_components") or {}
-    tested_count = 0
-    for name in model_info.get("hypotheses") or []:
-        name = str(name)
-        components = distance_components.get(name) or []
-        if "FIELD" in name or not components:
-            tested_count += 1
-            continue
-        if any(component_min <= max_pc and component_max >= min_pc for component_min, component_max in components):
-            tested_count += 1
+    tested_count = sum(
+        low <= max_pc and high >= min_pc
+        for low, high in model_info["distance_bounds"].values()
+    )
 
     meta.update({
         "applied": True,
@@ -31631,6 +31619,10 @@ def _run_banyan_sigma(payload: Mapping[str, Any]) -> dict[str, Any]:
     hypotheses = model_info["hypotheses"]
     hypothesis_filter = _banyan_sigma_hypothesis_filter_meta(model_info, distance_filter)
 
+    # The solver changes the model table in place, including when using unit priors.
+    models = model_info["models"] if distance_filter["applied"] else None
+    if models is not None:
+        call_kwargs["custom_models"] = models.copy()
     started = time.time()
     lnp = _banyan_sigma_lnp_only(call_kwargs)
     lnp_seconds = round(time.time() - started, 3)
@@ -31654,6 +31646,8 @@ def _run_banyan_sigma(payload: Mapping[str, Any]) -> dict[str, Any]:
         if name and name in hypotheses and name not in detail_hypotheses:
             detail_hypotheses.append(name)
 
+    if models is not None:
+        call_kwargs["custom_models"] = models.copy()
     detail_started = time.time()
     detail_output = _banyan_sigma_detail_output(call_kwargs, detail_hypotheses)
     detail_seconds = round(time.time() - detail_started, 3)
@@ -35583,8 +35577,10 @@ def bd_evolution_clear_cache():
 def banyan_sigma_model():
     try:
         info = _banyan_sigma_hypothesis_info()
-        private_keys = {"hypotheses", "distance_components"}
-        public_info = {key: value for key, value in info.items() if key not in private_keys}
+        public_info = {
+            key: info[key]
+            for key in ("hypothesis_count", "component_count", "model_path", "model_mtime")
+        }
         return jsonify({"ok": True, "source": "banyan_sigma", "model": public_info})
     except Exception as exc:
         return jsonify({
