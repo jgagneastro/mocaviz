@@ -125,6 +125,13 @@ function collectAstrometryElements() {
     "atm-push-preview",
     "atm-push-apply",
     "atm-push-status",
+    "atm-gaia-display",
+    "atm-display-gaia",
+    "atm-gaia-epochs",
+    "atm-gaia-summary",
+    "atm-gaia-note",
+    "atm-gaia-table",
+    "atm-gaia-export",
     "atm-ra-plot",
     "atm-dec-plot",
     "atm-summary",
@@ -316,6 +323,8 @@ function bindAstrometryControls() {
   }
   if (atmEl["atm-push-preview"]) atmEl["atm-push-preview"].addEventListener("click", () => runAstrometryPush(true));
   if (atmEl["atm-push-apply"]) atmEl["atm-push-apply"].addEventListener("click", () => runAstrometryPush(false));
+  atmEl["atm-display-gaia"]?.addEventListener("change", () => renderAstrometryWithDelayedRanges());
+  atmEl["atm-gaia-export"]?.addEventListener("click", exportGaiaAstrometry);
   atmEl["atm-export-csv"].addEventListener("click", () => exportAstrometry("csv"));
   atmEl["atm-table-export-csv"].addEventListener("click", () => exportAstrometry("csv"));
   atmEl["atm-ignore-selected"].addEventListener("click", runAstrometryIgnoreSelected);
@@ -1038,6 +1047,7 @@ function renderAstrometry(options = {}) {
   renderAstrometryPlot("dec", prepared, options);
   renderAstrometrySummary(prepared);
   renderAstrometryTable();
+  renderGaiaAstrometry(prepared);
   updateAstrometryUrl();
   setAstrometryExportDisabled(!atmState.processedRows.length);
   setAstrometryFitDisabled(!atmState.processedRows.length);
@@ -1105,7 +1115,12 @@ function prepareAstrometryRows() {
   const useRaw = atmEl["atm-revert-raw"].checked;
   const rows = markDuplicatedAstrometryRows(missionRows.filter((row) => finite(row.measurement_epoch_yr)), useRaw);
   const referenceRows = rows.filter((row) => !isExcludedAstrometryRow(row));
-  const reference = normalizedReference(payload.reference, referenceRows, useRaw);
+  const gaiaEpochs = payload.gaia_epochs || [];
+  const gaiaAnchor = gaiaEpochs.find((row) => finite(row.display_ra_deg) && finite(row.display_dec_deg));
+  const displayAnchor = !referenceRows.length && !finite(payload.reference?.ra) && gaiaAnchor
+    ? {ra: gaiaAnchor.display_ra_deg, dec: gaiaAnchor.display_dec_deg, measurement_epoch_yr: gaiaAnchor.epoch_utc_jyear}
+    : payload.reference;
+  const reference = normalizedReference(displayAnchor, referenceRows, useRaw);
   const pm = payload.pm || {};
   const plx = payload.parallax || {};
   const hasPmra = finite(pm.pmra_masyr);
@@ -1209,14 +1224,18 @@ function prepareAstrometryRows() {
     pmdec: subtractPmdec,
     plxValue: subtractPlxValue,
   });
+  const gaiaPoints = atmEl["atm-display-gaia"]?.checked !== false
+    ? gaiaAstrometryPlotRows(gaiaEpochs, {refRa, refDec, refEpoch, subtractPmra, subtractPmdec, subtractPlxValue})
+    : [];
   const xValues = [
     ...astrometryAcceptedRows(processed).map((row) => row.plot_x),
+    ...gaiaPoints.map((row) => row.plot_x),
     ...(displayReference && referenceAstrometry ? [referenceAstrometry.plot_x] : []),
   ].filter(finite);
   const xRange = paddedRange(xValues, atmEl["atm-phase-yearly"].checked ? [0, 1] : null) || [1999, 2001];
   const model = buildAstrometryModel({
     xRange,
-    rows: astrometryAcceptedRows(processed),
+    rows: [...astrometryAcceptedRows(processed), ...gaiaPoints],
     refRa,
     refDec,
     refEpoch,
@@ -1238,6 +1257,8 @@ function prepareAstrometryRows() {
   const binned = atmEl["atm-bin"].checked ? binAstrometryRows(astrometryBinnableRows(processed)) : [];
   return {
     rows: processed,
+    gaiaPoints,
+    gaiaEpochs,
     binned,
     model,
     reference: {
@@ -1837,7 +1858,21 @@ function renderAstrometryPlot(axis, prepared, options = {}) {
       hovertemplate: "%{text}<extra></extra>",
     });
   }
-  const rangeRows = astrometryAcceptedRows(prepared.rows);
+  const gaiaPoints = prepared.gaiaPoints || [];
+  if (gaiaPoints.length) {
+    traces.push({
+      x: gaiaPoints.map((row) => row.plot_x),
+      y: gaiaPoints.map((row) => astrometryYValue(prepared, axis, row)),
+      text: gaiaPoints.map(gaiaAstrometryHover),
+      name: "Gaia DR4 CCDs",
+      type: "scatter",
+      mode: "markers",
+      marker: {size: 6, color: "#a80e2a", opacity: 0.95, line: {color: "#fff", width: 0.6}},
+      legendrank: 1,
+      hovertemplate: "%{text}<extra></extra>",
+    });
+  }
+  const rangeRows = [...astrometryAcceptedRows(prepared.rows), ...gaiaPoints];
   const yValues = [
     ...rangeRows.map((row) => astrometryYValue(prepared, axis, row)),
     ...modelY,
@@ -3278,7 +3313,85 @@ function fittedReferenceHoverText(row, isRa) {
   ].join("<br>");
 }
 
+function gaiaAstrometryPlotRows(rows, {refRa, refDec, refEpoch, subtractPmra, subtractPmdec, subtractPlxValue}) {
+  const removeMotion = atmEl["atm-subtract-pm"].checked;
+  const removeParallax = atmEl["atm-subtract-plx"].checked && subtractPlxValue !== 0;
+  const yearly = atmEl["atm-phase-yearly"].checked;
+  return rows.flatMap((row) => {
+    const ra = row.display_ra_deg;
+    const dec = row.display_dec_deg;
+    const epoch = row.epoch_utc_jyear;
+    if (![ra, dec, epoch].every(finite)) return [];
+    if (removeParallax && ![row.display_parallax_east, row.display_parallax_north].every(finite)) return [];
+    const deltaRa = ((ra - refRa + 540) % 360) - 180;
+    const motionTime = removeMotion ? epoch - refEpoch : 0;
+    return [{
+      ...row,
+      plot_x: yearly ? yearlyPhase(epoch) : epoch,
+      plot_epoch_abs: epoch,
+      plot_ra: refRa + deltaRa,
+      plot_dec: dec,
+      rel_ra: deltaRa * Math.cos(rad(refDec)) * 3600000 - subtractPmra * motionTime
+        - (removeParallax ? subtractPlxValue * row.display_parallax_east : 0),
+      rel_dec: (dec - refDec) * 3600000 - subtractPmdec * motionTime
+        - (removeParallax ? subtractPlxValue * row.display_parallax_north : 0),
+    }];
+  });
+}
+
+function gaiaAstrometryHover(row) {
+  return [
+    `Gaia DR4 · ${escapeHtml(row.bandpass)} · ${escapeHtml(row.product)}`,
+    `Transit ${escapeHtml(row.transit_id)} · ${row.ccd_index === 0 ? "SM" : `AF${row.ccd_index}`}`,
+    `UTC Julian year ${formatNumber(row.epoch_utc_jyear, 7)}`,
+    `Along scan ${formatNumber(row.centroid_pos_al_mas, 2)} ± ${formatNumber(row.centroid_pos_error_al_mas, 2)} mas`,
+    `Across scan ${escapeHtml(row.display_ac_kind)} · AGIS AL ${row.used_by_agis_al === 1 ? "used" : row.used_by_agis_al === 0 ? "unused" : "unknown"}`,
+  ].join("<br>");
+}
+
+function renderGaiaAstrometry(prepared) {
+  const details = atmEl["atm-gaia-epochs"];
+  if (!details) return;
+  const rows = prepared.gaiaEpochs || [];
+  atmEl["atm-gaia-display"].hidden = details.hidden = !rows.length;
+  if (!rows.length) {
+    details.open = false;
+    atmEl["atm-gaia-summary"].textContent = "";
+    atmEl["atm-gaia-note"].textContent = "";
+    atmEl["atm-gaia-table"].textContent = "";
+    return;
+  }
+  const visits = new Set(rows.map((row) => `${row.series_id}/${row.transit_id}`));
+  const plotted = prepared.gaiaPoints.length;
+  atmEl["atm-gaia-summary"].textContent = `Gaia DR4 CCD measurements · ${rows.length} CCDs · ${visits.size} transits · ${plotted} plotted`;
+  const preview = rows.slice(0, 60);
+  atmEl["atm-gaia-note"].textContent =
+    "The red dots use Gaia’s calculated across-scan coordinate where needed for display. The R.A./Decl. fit uses two-axis coordinate measurements. "
+    + (rows.length > preview.length ? `Showing the first ${preview.length} CCDs. The CSV includes all ${rows.length}.` : "");
+  atmEl["atm-gaia-table"].innerHTML = `
+    <table><thead><tr>
+      <th>UTC Julian year</th><th>Transit</th><th>CCD</th><th>Band</th><th>AL (mas)</th>
+      <th>AL σ (mas)</th><th>Scan angle (deg)</th><th>AC used for display</th><th>AGIS AL</th><th>CCD flags</th>
+    </tr></thead><tbody>${preview.map((row) => `<tr>
+      <td>${formatNumber(row.epoch_utc_jyear, 7)}</td><td>${escapeHtml(row.transit_id)}</td>
+      <td>${row.ccd_index === 0 ? "SM" : `AF${row.ccd_index}`}</td><td>${escapeHtml(row.bandpass)}</td>
+      <td>${formatNumber(row.centroid_pos_al_mas, 3)}</td><td>${formatNumber(row.centroid_pos_error_al_mas, 3)}</td>
+      <td>${formatNumber(row.scan_pos_angle_deg, 2)}</td><td>${escapeHtml(row.display_ac_kind || "—")}</td>
+      <td>${row.used_by_agis_al === 1 ? "Used" : row.used_by_agis_al === 0 ? "Unused" : "—"}</td>
+      <td>${escapeHtml(row.ccd_proc_flags ?? "—")}</td>
+    </tr>`).join("")}</tbody></table>`;
+}
+
+function exportGaiaAstrometry() {
+  const rows = atmState.payload?.gaia_epochs || [];
+  if (!rows.length) return;
+  const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+  const csv = [columns.join(","), ...rows.map((row) => columns.map((column) => csvCell(row[column])).join(","))];
+  downloadBlob(csv.join("\n") + "\n", `gaia_dr4_ccds_oid_${atmState.selectedOid}.csv`, "text/csv;charset=utf-8");
+}
+
 function renderEmptyAstrometry(message) {
+  renderGaiaAstrometry({});
   const layout = {
     paper_bgcolor: "#eeeeef",
     plot_bgcolor: "#ffffff",

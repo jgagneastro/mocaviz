@@ -81,6 +81,12 @@
             <input id="atm-display-merged" type="checkbox">
             <span>Display merged astrometry data</span>
           </label>
+          <div id="atm-gaia-display" hidden>
+            <label class="checkline">
+              <input id="atm-display-gaia" type="checkbox" checked>
+              <span>Show Gaia DR4 CCDs</span>
+            </label>
+          </div>
           <label class="checkline">
             <input id="atm-display-reference" type="checkbox" checked>
             <span>Display reference astrometry</span>
@@ -200,6 +206,14 @@
             <div class="plot-loader-ring"></div>
           </div>
         </div>
+        <details id="atm-gaia-epochs" class="selection-area astrometry-table-area" hidden>
+          <summary id="atm-gaia-summary"></summary>
+          <div class="table-toolbar">
+            <div id="atm-gaia-note" class="plot-hint"></div>
+            <button id="atm-gaia-export" type="button">Export Gaia CCD CSV</button>
+          </div>
+          <div id="atm-gaia-table" class="table-scroll"></div>
+        </details>
         <div class="astrometry-toolbar">
           <div>
             <div id="atm-summary" class="astrometry-summary">No target loaded</div>
@@ -276,6 +290,6 @@
     </footer>
   </div>
   <script src="static/export_utils.js?v=exports-20260512"></script>
-    <script src="static/astrometry.js?v=api-routing-20260710a-robust-fit-20260721a-management-20261021b-fit-progress-20261026a-bands-20261107a-missions-20261109a-survey-offsets-20261109b-2mass-untimely-defaults"></script>
+    <script src="static/astrometry.js?v=api-routing-20260710a-robust-fit-20260721a-management-20261021b-fit-progress-20261026a-bands-20261107a-missions-20261109a-survey-offsets-20261109b-2mass-untimely-defaults-gaia-dr4-epochs-20261210"></script>
 </body>
 </html>

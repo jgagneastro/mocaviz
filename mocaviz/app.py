@@ -23766,6 +23766,16 @@ def _load_astrometry_object_from_db(args: dict[str, Any], oid: int) -> dict[str,
                 AND dplx.adopted = 1
             LIMIT 1
         """, {"oid": oid}))
+        gaia_epochs = []
+        if _is_private_db(args) and all(_db_table_exists(conn, name) for name in (
+            "cat_gaiadr4_epoch_astrometry_series", "data_gaia_dr4_epoch_astrometry",
+        )):
+            from .gaia_epoch_astrometry import GAIA_EPOCH_SQL, prepare_gaia_epochs
+
+            gaia_rows = _records(_read_sql(conn, GAIA_EPOCH_SQL, {
+                "oid": oid, "management": int(_auth_context(args)["role"] == "management"),
+            }))
+            gaia_epochs = prepare_gaia_epochs(gaia_rows)
         rows_df = _read_sql(conn, """
             SELECT
                 deq.id,
@@ -23860,9 +23870,11 @@ def _load_astrometry_object_from_db(args: dict[str, Any], oid: int) -> dict[str,
         "parallax": plx,
         "missions": missions,
         "rows": rows,
+        "gaia_epochs": gaia_epochs,
         "meta": {
             "loaded_at": datetime.utcnow().isoformat(timespec="seconds") + "Z",
             "row_count": len(rows),
+            "gaia_ccd_count": len(gaia_epochs),
             "mission_count": len(missions),
             "private_db": _is_private_db(args),
             "include_merged_astrometry": include_merged,
