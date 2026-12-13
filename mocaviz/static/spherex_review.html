@@ -30,7 +30,7 @@
   <script defer src="static/spherex_moshpit_epochs.js?v=2"></script>
   <script defer src="static/local_unwise_preview.js?v=20261124-archive"></script>
   <script defer src="static/spherex_motion.js?v=20261124-archive-unwise"></script>
-  <script defer src="static/spherex_review.js?v=20261213-reddening"></script>
+  <script defer src="static/spherex_review.js?v=20261213-posterior"></script>
 </head>
 <body>
   <header>
@@ -147,7 +147,7 @@
         <div class="pair"><label>Drop worst N<input id="drop" type="number" min="0" max="100" value="5"></label><label>χ² sigma cap<input id="cap" type="number" min="0.1" max="100" value="5" step="0.1"></label></div>
         <div class="pair"><label>Non-field odds<input id="odds" type="number" min="1" max="1000000000" value="500"></label><label>Extreme odds<input id="extreme" type="number" min="1" max="1000000000000" value="500000"></label></div>
         <label class="check"><input id="fit-reddening" type="checkbox" checked aria-describedby="reddening-help"> Fit interstellar reddening</label>
-        <small id="reddening-help">Fits an additional A<sub>V</sub> of 0–50 mag per template with Gordon et al. (2023), R<sub>V</sub> = 3.1. Intrinsic redness can mimic dust. Check flagged ice bands before saving bad pixels.</small>
+        <small id="reddening-help">Fits an additional A<sub>V</sub> of 0–50 mag per template with Gordon et al. (2023), R<sub>V</sub> = 3.1. Intrinsic redness can mimic dust. Check flagged ice bands before saving bad pixels. Type intervals marginalize over A<sub>V</sub> with a half-Cauchy prior (scale 1 mag). Hover over the interval for alternatives. L0+ candidates have ≥10% template weight. Queue cuts still use the best fit.</small>
         <button id="refit">Refit [Alt+F]</button>
         <p class="hint">After the displayed fit finishes, up to 50 upcoming spectra fit one at a time in the background. Fits and figures stay in memory. No PNGs, sidecars, or server files are created.</p>
       </section>
@@ -185,6 +185,7 @@
             <span id="upload-remaining"></span><span id="upload-counts"></span>
           </div></div>
         <div class="result-strip"><strong id="best-type">No fit loaded</strong><span id="fit-detail"></span></div>
+        <small id="type-posterior" aria-live="polite"></small>
         <section id="motion-panel" class="motion-panel" hidden aria-label="Optional WiseView motion review">
           <h3>WiseView &amp; motion review (optional)</h3>
           <p id="motion-target"></p><p id="motion-stored" role="status"></p>

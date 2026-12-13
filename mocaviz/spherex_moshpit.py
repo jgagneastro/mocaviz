@@ -71,6 +71,7 @@ def analyze(cur, body):
     try:
         grid = NativeReviewGrid(templates)
         fit, warning = native_fit_spectrum_rows(spectrum, grid, options), None
+        review.posterior.attach(fit, spectrum, grid, row["spectral_review"])
         standard = (
             fit_rows_on_grid(spectrum, grid, {"fit_reddening": options["fit_reddening"]}, ranking_only=True)[0] if custom_priors(options) else fit
         )

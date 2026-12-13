@@ -35,6 +35,7 @@ from .spherex_autotype_core import (
     DEFAULT_OPTIONS, FIT_VERSION, _build_autotype_spectral_type_db_values, fit_spectrum,
 )
 from .spherex_fit import is_native_cube, spectrum_fit
+from . import spherex_posterior as posterior
 from .spherex_reddening import VERSION as REDDENING_VERSION
 from .spherex_native_fit import VERSION as NATIVE_FIT_VERSION, SELECTION_VERSION
 
@@ -171,7 +172,7 @@ def bounded_float(value, name, low, high):
 
 def data_fingerprint(meta, spectrum, templates):
     version = NATIVE_FIT_VERSION if is_native_cube(meta) else FIT_VERSION
-    return fingerprint([spectrum, templates, version, REDDENING_VERSION])
+    return fingerprint([spectrum, templates, version, REDDENING_VERSION, posterior.VERSION])
 
 
 def fit_options(body):
@@ -408,6 +409,8 @@ def analyze(cur, body):
     fit, warning = None, None
     try:
         fit = spectrum_fit(meta, spectrum, templates, options)
+        quality_label = state["vet"][0]["classification"] if state["vet"] else None
+        posterior.attach(fit, spectrum, templates, quality_label)
     except ValueError as exc:
         warning = str(exc)
     return clean({
@@ -1031,6 +1034,20 @@ def make_spt(item, lane, ignored, public, rls, *, classification=None):
         cnn_result=item["object"].get("spectral_cnn"),
     )
     row = dict(zip(SPT_FIELDS, values))
+    if item["fit"].get("posterior"):
+        p = dict(item["fit"]["posterior"])
+        # A new or replacement review may differ from the previously saved label.
+        if classification is not None:
+            posterior.set_scatter(p, best, classification == "good_reddened")
+        row["spectral_type_unc"] = p["best_type_rms"]
+        row["comments"] += f"; type_posterior={p['version']}; av_prior={p['prior']}"
+        if p["av_scale_mag"] is not None:
+            row["comments"] += f"; av_prior_scale={p['av_scale_mag']:g}"
+        if p["p_l0_plus"] is not None:
+            row["comments"] += f"; p_l0_plus={p['p_l0_plus']:.6g}"
+        if p.get("sptn_median") is not None:
+            row["comments"] += (f"; sptn_q16={p['sptn_q16']:.2f}; sptn_median={p['sptn_median']:.2f}"
+                                f"; sptn_q84={p['sptn_q84']:.2f}; sptn_scatter={p['scatter_subtypes']:g}")
     row.update(is_public=public, rls=rls)
     flags = classification_flags(classification)
     if "photometric_estimate" in flags:
@@ -1276,7 +1293,7 @@ def demo_item(body):
             "median_snr_per_pix": 12.5, "sublime2_cnn_probability": 0.93,
             "spectral_cnn_probability": 0.87, "spectral_cnn": None, "ignored": 0},
         "state": {"vet": [], "spt": [], "spectra": []}, "revision": "demo", "data_revision": "demo",
-        "fit": fit_spectrum(spectrum, templates, fit_options(body)),
+        "fit": posterior.attach(fit_spectrum(spectrum, templates, fit_options(body)), spectrum, templates),
         "raw_spectrum": spectrum, "warning": "Synthetic demo data. Database writes are disabled.",
     })
 

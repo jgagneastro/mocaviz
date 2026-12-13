@@ -526,8 +526,44 @@
     void drainAnalysis();
     return job.promise;
   }
+  function showTypePosterior(p, best) {
+    const box = $("type-posterior");
+    box.replaceChildren();
+    if (!p || !best) return;
+    const label = value => {
+      const n = Math.round(value * 10) / 10, k = Math.floor(n / 10);
+      return k >= -1 && k <= 3 ? "KMLTY"[k+1] + (n-10*k).toFixed(1).replace(/\.0$/, "") : n.toFixed(1);
+    };
+    const pct = value => (100*value).toFixed(1) + "%";
+    const parts = [];
+    if (!p.signal_supported) parts.push("Weak signal");
+    if (p.p_galaxy >= .05) parts.push("Galaxy weight " + pct(p.p_galaxy));
+    if (p.p_l0_plus != null) {
+      if (p.candidate_l0_plus && best.spectral_type_number < 10) {
+        const flag = document.createElement("strong");
+        flag.textContent = "L0+ candidate · ";
+        box.append(flag);
+      }
+      parts.push("L0+ template weight " + pct(p.p_l0_plus));
+    }
+    if (p.best_type_rms != null && p.p_galaxy < .5) {
+      parts.push("Type RMS ±" + p.best_type_rms.toFixed(1),
+        "Median " + label(p.sptn_median) + " (68% " + label(p.sptn_q16) + "–" + label(p.sptn_q84) + ")");
+      if (p.av_scale_mag != null) parts.push("Median Aᵥ " + p.av_median.toFixed(2) + " mag");
+    }
+    box.append(parts.join(" · "));
+    const details = [];
+    if (p.types?.length && p.p_galaxy < .5) {
+      details.push("Stellar solutions " + p.types.slice(0, 4).map(t =>
+        label(t.sptn) + " " + pct(t.probability) + " (Aᵥ " + t.av_quantiles[1].toFixed(2) + ")").join(", "));
+      details.push("Grid σ " + p.grid_sigma.toFixed(2) + " + empirical scatter " +
+        p.scatter_subtypes + " in quadrature gives σ " + p.sptn_sigma.toFixed(2) + " subtypes.");
+    }
+    box.title = details.join("\n");
+  }
+
   function clearFit() {
-    $("best-type").textContent = "No fit loaded"; $("fit-detail").textContent = "";
+    $("best-type").textContent = "No fit loaded"; $("fit-detail").textContent = ""; showTypePosterior(null);
     $("matches").replaceChildren(); $("stored").textContent = "";
     Plotly.purge($("plot"));
     plotShown = false; updateUploadStatus();
@@ -706,6 +742,7 @@
       fit?.options?.fit_reddening === false ? " · reddening off" : "";
     $("fit-detail").textContent = fit ? fit.best.grid_type + reddening + " · score " + fit.best.selection_score.toFixed(2) +
       " · " + fit.best.n_used + " points · " + fit.bad_pixel_ids.length + " newly flagged pixels" : data.warning || "";
+    showTypePosterior(fit?.posterior, fit?.best);
     $("stored").textContent = JSON.stringify(data.state, null, 2); $("matches").replaceChildren();
     for (const row of (fit?.matches || []).slice(0, 15)) {
       const tr = document.createElement("tr");
@@ -833,7 +870,7 @@
     generation++; hidden.clear(); Plotly.purge($("plot"));
     $("matches").replaceChildren(); $("stored").textContent = ""; $("preview-output").textContent = "";
     $("object-title").textContent = "Review session closed"; $("object-meta").textContent = "";
-    $("position").textContent = ""; $("best-type").textContent = ""; $("fit-detail").textContent = "";
+    $("position").textContent = ""; $("best-type").textContent = ""; $("fit-detail").textContent = ""; showTypePosterior(null);
     error(""); status("Review data and in-memory credentials cleared. Credentials remain in the address bar; close the tab to hide them.");
     document.querySelectorAll("button,input,select,textarea").forEach((el) => el.disabled = true);
     $("submitting").textContent = "Session closed";

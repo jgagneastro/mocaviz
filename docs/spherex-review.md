@@ -192,6 +192,34 @@ the web tool's scope.
 The tool title and object details stay in the surrounding UI, not repeated
 inside the plot; the top margin only reserves room for the flux multiplier.
 
+### Uncertainty and L0+ alternatives
+
+The overlay still identifies the best individual template. The reviewer
+also integrates over all templates and 0–50 mag of additional extinction
+using a half-Cauchy prior with scale 1 mag. Turning off reddening fixes
+A_V at zero. The inference uses all common valid, nonignored pixels and
+integrates a positive normalization with correlated template scatter.
+It does not convert a trimmed display χ² to a probability. Repeated
+templates share the prior for a subtype and grid family.
+
+Hover over the uncertainty line for the leading stellar solutions and
+their conditional median A_V. The L0+ weight sums templates numbered 10
+or later, with galaxy alternatives in the denominator. An earlier best fit
+is flagged for review at ≥10% L0+ weight when both sides of the boundary
+are represented, the signal has support and galaxies have less than half
+the weight. This cue does not change the queue cuts or submit a decision.
+
+The median and central 68% interval are conditional on a stellar solution.
+A Gaussian scatter of one subtype is added in quadrature to grid scatter,
+rising to four for a good_reddened review or a 16th-percentile A_V ≥1 mag.
+These are empirical allowances for sparse coverage and template mismatch.
+In 400 held-out SPIFF/Stacker comparisons, 284 intervals covered the
+published type. The 66 reddened calibration objects still showed a median
+bias of about 3.3 subtypes toward later types. Interpret native and unusual
+spectra cautiously. A new stellar submission records RMS about its actual
+template type in spectral_type_unc, including the offset from the posterior
+mean. Existing saved rows are unchanged by fitting.
+
 ## Database actions
 
 Submissions are off until explicitly enabled in the tab. New spectral-type
