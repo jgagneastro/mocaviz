@@ -132,11 +132,40 @@ fits. Undo refreshes the restored object and retains completed fits for other
 objects. Up to 64 fits stay in this tab's memory for forward/back navigation;
 background fitting never submits classifications or spectral types.
 
-Fits use database moca_spherex_templates/data_spherex_templates and
-moca_spectra/data_spectra. The numerical functions were ported from
-spherex_pipeline/spherex_autotype.py at e570730: 100 Å nearest-bin matching,
-10% flux uncertainty floor, capped weights and residuals, robust trimming,
-non-field odds penalties, two-pass bad-pixel rejection, and pec/gravity labels.
+### Template fitting and interstellar reddening
+
+**Fit interstellar reddening** starts checked in Autotype and Visual Quality
+Review. Toggling it recomputes the fit and current-fit cuts. The MOSHPIT main
+queue reloads when needed. Uncheck
+it to reproduce the fixed A_V = 0 fit. The API setting is
+`options.fit_reddening` (boolean, default true). Quality labels are independent
+of this option. Refitting alone leaves the database unchanged.
+
+Both fitters use the active MOCAdb grid, interpolate in F_nu on the common
+wavelength interval, and evaluate the model at each measured wavelength.
+A single foreground screen across the spectrum multiplies the scaled model by
+`10^(-0.4 A_V A(lambda)/A(V))`. The measurements, their signs and errors stay
+in observed units. Each template gets its own nonnegative A_V (0–50 mag)
+and positive scale. The fit includes zero and marks a best fit at the upper
+bound. It uses [Gordon et al. 2023](https://ui.adsabs.harvard.edu/abs/2023ApJ...950...86G/abstract)
+with the [dust_extinction V normalization](https://dust-extinction.readthedocs.io/en/stable/dust_extinction/normalization_details.html)
+and fixed R_V = 3.1. The law covers the full SPHEREx bandpass, including
+wavelengths beyond the 3.33 µm limit of the Cardelli infrared branch.
+
+The catalog fitter uses the same 10% floor, capped weights, dropped pixels,
+robust trimming and grid penalties as before. Both passes and the residual
+flags use the screened template. Native cube and MOSHPIT fits use the
+native Student-t objective and recompute early/late separation. The red
+curves and points show the attenuated templates. The plotted χ² is a robust
+diagnostic, and the rejected pixels can change between fits.
+
+A_V measures *additional* attenuation relative to the chosen template.
+It is especially ambiguous for a red standard such as M0 pec(rdn), intrinsically
+red objects, short wavelength coverage, ice absorption, or an infrared excess.
+An improved score alone cannot establish extinction or an intrinsic subtype.
+The saved spectral type retains the template label. Its comments record the
+extinction law, A_V and R_V when this option was enabled.
+
 Unlike the desktop fallback, the web tool will not fit DB-ignored pixels when
 too few usable pixels remain. Quality rejection still works without a valid fit.
 Templates and fits are never written to disk or shared between users.

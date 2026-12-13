@@ -131,7 +131,8 @@
     return value;
   }
   function options() {
-    return {drop_worst_n: Number($("drop").value), chi2_sigma_cap: Number($("cap").value),
+    return {fit_reddening: $("fit-reddening").checked,
+      drop_worst_n: Number($("drop").value), chi2_sigma_cap: Number($("cap").value),
       nonfield_odds_k: Number($("odds").value), nonfield_extreme_odds_k: Number($("extreme").value)};
   }
   function policyReady() { return (context?.write_policy_version ?? 0) >= 2; }
@@ -202,6 +203,7 @@
     $("bad-pixels").disabled = current?.lane === "moshpit" || !writable() || !canReview() || !current?.fit?.bad_pixel_ids?.length;
     $("undo").disabled = !history.length || busyUndo || loading || closed;
     $("refit").disabled = !current || loading || closed;
+    $("fit-reddening").disabled = closed || loading || busyUndo;
     for (const name of ["first", "previous", "next", "last"]) $(name).disabled = loading || closed;
     $("retry").disabled = !writable() || failed === 0;
     $("report").disabled = !current?.object.moca_oid || closed;
@@ -698,12 +700,16 @@
     origin.textContent = "Object origin: " + (obj.object_origin?.trim() || "—");
     $("object-meta").append(origin);
     $("best-type").textContent = fit ? fit.best.display_type : "No valid fit";
-    $("fit-detail").textContent = fit ? fit.best.grid_type + " · score " + fit.best.selection_score.toFixed(2) +
+    const reddening = finite(fit?.best?.av) ?
+      " · Aᵥ = " + fit.best.av.toFixed(2) + " mag" + (fit.best.av_at_limit ? " (fit reached 50 mag)" : "") +
+      (/rdn/i.test(fit.best.spectral_type) ? " above an already red template" : "") :
+      fit?.options?.fit_reddening === false ? " · reddening off" : "";
+    $("fit-detail").textContent = fit ? fit.best.grid_type + reddening + " · score " + fit.best.selection_score.toFixed(2) +
       " · " + fit.best.n_used + " points · " + fit.bad_pixel_ids.length + " newly flagged pixels" : data.warning || "";
     $("stored").textContent = JSON.stringify(data.state, null, 2); $("matches").replaceChildren();
     for (const row of (fit?.matches || []).slice(0, 15)) {
       const tr = document.createElement("tr");
-      for (const value of [row.display_type, row.grid_type, row.selection_score?.toFixed(2),
+      for (const value of [row.display_type, row.grid_type, row.av?.toFixed(2), row.selection_score?.toFixed(2),
         row.robust_reduced_chi2_10pct_cap?.toFixed(3), row.n_used]) {
         const td = document.createElement("td"); td.textContent = value ?? "—"; tr.append(td);
       }
@@ -909,6 +915,17 @@
   });
   for (const field of ["drop", "cap", "odds", "extreme"])
     $(field).addEventListener("input", updateCacheStatus);
+  $("fit-reddening").onchange = () => {
+    resetAnalysis();
+    $("preview-output").textContent = "";
+    $("preview-panel").open = false;
+    // The MOSHPIT L0 gate runs on the server before pagination.
+    if (isMainMoshpit(queueRequest)) return loadQueue();
+    if (items.length || queueRequest.options) {
+      clearFit();
+      show(index, true);
+    }
+  };
   $("refit").onclick = () => { resetAnalysis(); show(index, true); };
   $("match-count").onchange = () => { if (current) render(current); };
   for (const name of ["first", "previous", "next", "last"]) $(name).onclick = () => navigate(name);

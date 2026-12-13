@@ -5,7 +5,8 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from . import spherex_review as review
-from .spherex_native_fit import NativeTemplateGrid, fit_rows_on_grid, fit_spectrum_rows
+from .spherex_fit import NativeReviewGrid, native_fit_spectrum_rows
+from .spherex_native_fit import fit_rows_on_grid
 
 from .spherex_moshpit_queue import DESIGNATION, MIN_MAIN_TYPE, READY, TABLE, custom_priors, queue, spectral_rows
 
@@ -68,10 +69,10 @@ def analyze(cur, body):
     options = review.fit_options(body)
     templates = review.template_rows(cur)
     try:
-        grid = NativeTemplateGrid(templates)
-        fit, warning = fit_spectrum_rows(spectrum, grid, options), None
+        grid = NativeReviewGrid(templates)
+        fit, warning = native_fit_spectrum_rows(spectrum, grid, options), None
         standard = (
-            fit_rows_on_grid(spectrum, grid, ranking_only=True)[0] if custom_priors(options) else fit
+            fit_rows_on_grid(spectrum, grid, {"fit_reddening": options["fit_reddening"]}, ranking_only=True)[0] if custom_priors(options) else fit
         )
         meta["main_queue_type_eligible"] = standard["best"]["spectral_type_number"] >= MIN_MAIN_TYPE
     except ValueError as exc:

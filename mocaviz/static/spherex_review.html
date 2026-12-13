@@ -24,13 +24,13 @@
   </script>
   <link rel="stylesheet" href="static/spherex_review.css?v=20261115-motion-v1">
   <script defer src="plotly.min.js"></script>
-  <script defer src="static/spherex_review_plot.js?v=20261120-moshpit-channels"></script>
+  <script defer src="static/spherex_review_plot.js?v=20261213-reddening"></script>
   <script defer src="static/review_presets.js?v=4"></script>
   <link rel="stylesheet" href="static/spherex_motion.css?v=20261124-local-unwise">
   <script defer src="static/spherex_moshpit_epochs.js?v=2"></script>
   <script defer src="static/local_unwise_preview.js?v=20261124-archive"></script>
   <script defer src="static/spherex_motion.js?v=20261124-archive-unwise"></script>
-  <script defer src="static/spherex_review.js?v=20261124-archive-unwise"></script>
+  <script defer src="static/spherex_review.js?v=20261213-reddening"></script>
 </head>
 <body>
   <header>
@@ -146,6 +146,8 @@
         <label>Best matches shown<select id="match-count"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label>
         <div class="pair"><label>Drop worst N<input id="drop" type="number" min="0" max="100" value="5"></label><label>χ² sigma cap<input id="cap" type="number" min="0.1" max="100" value="5" step="0.1"></label></div>
         <div class="pair"><label>Non-field odds<input id="odds" type="number" min="1" max="1000000000" value="500"></label><label>Extreme odds<input id="extreme" type="number" min="1" max="1000000000000" value="500000"></label></div>
+        <label class="check"><input id="fit-reddening" type="checkbox" checked aria-describedby="reddening-help"> Fit interstellar reddening</label>
+        <small id="reddening-help">Fits an additional A<sub>V</sub> of 0–50 mag per template with Gordon et al. (2023), R<sub>V</sub> = 3.1. Intrinsic redness can mimic dust. Check flagged ice bands before saving bad pixels.</small>
         <button id="refit">Refit [Alt+F]</button>
         <p class="hint">After the displayed fit finishes, up to 50 upcoming spectra fit one at a time in the background. Fits and figures stay in memory. No PNGs, sidecars, or server files are created.</p>
       </section>
@@ -223,9 +225,9 @@
         </section></div>
         <section class="decisions"><h2>Visual quality</h2><div id="classifications"></div><small id="write-hint">Management URL credentials are required for database submissions.</small></section>
       </div>
-      <details><summary>Template ranking and stored result</summary><div class="table-wrap"><table><thead><tr><th>Type</th><th>Grid</th><th>Score</th><th>χ² (robust)</th><th>Points</th></tr></thead><tbody id="matches"></tbody></table></div><pre id="stored"></pre></details>
+      <details><summary>Template ranking and stored result</summary><div class="table-wrap"><table><thead><tr><th>Type</th><th>Grid</th><th>A<sub>V</sub> (mag)</th><th>Score</th><th>χ² (robust)</th><th>Points</th></tr></thead><tbody id="matches"></tbody></table></div><pre id="stored"></pre></details>
       <details id="preview-panel"><summary>Write preview (no database changes)</summary><pre id="preview-output">Use “Preview write” to inspect the current best-fit upsert.</pre></details>
-      <footer>Fitting uses the desktop autotype algorithm. Figures are rendered in your browser. Credentials remain in the supplied URL; do not share it. Queue and undo history stay in this tab and reset on refresh.</footer>
+      <footer>The red curves show the fitted templates in observed flux units. Figures are rendered in your browser. Credentials remain in the supplied URL; do not share it. Queue and undo history stay in this tab and reset on refresh.</footer>
     </article>
   </main>
 </body>

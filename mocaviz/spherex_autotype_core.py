@@ -1,7 +1,7 @@
 """Pure in-memory SPHEREx fitting, ported from spherex_pipeline/spherex_autotype.py.
 
 Only numeric functions are vendored: no DB configuration, plotting, model loading,
-or file output. Keep parity with the pipeline algorithm when updating this port.
+or file output. Disabling foreground fitting preserves the pipeline algorithm.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import re
 from typing import Optional
 
 from .spherex_cnn_metadata import append_comments
+from . import spherex_reddening as dust
 
 import numpy as np
 import pandas as pd
@@ -111,6 +112,8 @@ def _flag_residual_outliers_bestfit(
 
     mflux = _interpolate_model_flux(model_w, model_f, data_w)
     ok = np.isfinite(mflux)
+    if best_row.get("av"):
+        mflux[ok] *= dust.transmission(data_w[ok] / 1e4, best_row["av"])
     if bounds is not None:
         ok &= (data_w >= bounds[0]) & (data_w <= bounds[1])
     flags = np.zeros(len(data_w), dtype=bool)
@@ -156,6 +159,42 @@ def _robust_chi2_mean(contrib: np.ndarray) -> tuple[Optional[float], int, int]:
     return float(np.mean(vals)), int(len(vals)), int(trim_n)
 
 
+def _weights(d, e):
+    """The reviewer floor and weight cap, along the last (wavelength) axis."""
+    floor = MIN_SIGMA_FLOOR_MEDIAN_FLUX_FRAC * np.median(np.abs(d), axis=-1, keepdims=True)
+    sigma = np.maximum(e, .1 * np.maximum(np.abs(d), floor))
+    weights = 1. / (sigma * sigma)
+    return np.minimum(weights, MAX_WEIGHT_MEDIAN_RATIO * np.median(weights, axis=-1, keepdims=True))
+
+
+def _profile_reddening(w, d, e, templates, drop, cap):
+    """Search with the same scale, dropped pixels, cap and trim as the final score."""
+    n = len(d) - drop
+    if n < MIN_MATCH_POINTS:
+        return np.zeros(len(templates))
+    models = np.array([_interpolate_model_flux(t["wavelength_angstrom"], t["flux_flambda"], w)
+                       for t in templates.values()])
+    weights = _weights(d, e)
+    trim = int(n * ROBUST_CHI2_TRIM_FRACTION) if n >= ROBUST_CHI2_MIN_POINTS_FOR_TRIM else 0
+
+    def residuals(m, data, weight):
+        scale = np.sum(m * data * weight, axis=-1) / np.sum(m * m * weight, axis=-1)
+        return scale, (data - scale[..., None] * m)**2 * weight
+
+    def loss(m):
+        scale, terms = residuals(m, d, weights)
+        if drop:
+            keep = np.argsort(terms, axis=-1)[..., :n]
+            kept = np.take_along_axis(m, keep, axis=-1)
+            scale, terms = residuals(kept, d[keep], _weights(d[keep], e[keep]))
+        if trim:
+            terms = np.partition(terms, n - trim, axis=-1)[..., :n - trim]
+        score = np.minimum(terms, cap**2).sum(axis=-1)
+        return np.where((scale > 0) & np.isfinite(score), score, np.inf)
+
+    return dust.profile_av(w / 1e4, models, loss)
+
+
 def _compute_chi2(
     data_w: np.ndarray,
     data_f: np.ndarray,
@@ -164,6 +203,7 @@ def _compute_chi2(
     model_f: np.ndarray,
     drop_worst_n: int,
     chi2_sigma_cap: float,
+    av: float = 0.,
 ) -> dict[str, Optional[float]]:
     if len(model_w) < 2:
         return {
@@ -201,15 +241,9 @@ def _compute_chi2(
     d = data_f[ok]
     e = data_e[ok]
     m = mflux[ok]
-    med_flux = float(np.median(np.abs(d)))
-    d_for_floor = np.maximum(np.abs(d), MIN_SIGMA_FLOOR_MEDIAN_FLUX_FRAC * med_flux)
-
-    # Use the same 10%-of-flux uncertainty floor for scale fitting as for scoring.
-    sigma_eff = np.maximum(e, 0.1 * d_for_floor)
-    weights = 1.0 / (sigma_eff * sigma_eff)
-    med_w = float(np.nanmedian(weights[np.isfinite(weights) & (weights > 0)]))
-    if np.isfinite(med_w) and med_w > 0:
-        weights = np.minimum(weights, MAX_WEIGHT_MEDIAN_RATIO * med_w)
+    if av:
+        m = m * dust.transmission(w / 1e4, av)
+    weights = _weights(d, e)
     num = np.sum(d * m * weights)
     den = np.sum(m * m * weights)
     n_used = len(d)
@@ -253,13 +287,7 @@ def _compute_chi2(
         e = e[keep_idx]
         m = m[keep_idx]
         n_used = len(d)
-        med_flux = float(np.median(np.abs(d)))
-        d_for_floor = np.maximum(np.abs(d), MIN_SIGMA_FLOOR_MEDIAN_FLUX_FRAC * med_flux)
-        sigma_eff = np.maximum(e, 0.1 * d_for_floor)
-        weights = 1.0 / (sigma_eff * sigma_eff)
-        med_w = float(np.nanmedian(weights[np.isfinite(weights) & (weights > 0)]))
-        if np.isfinite(med_w) and med_w > 0:
-            weights = np.minimum(weights, MAX_WEIGHT_MEDIAN_RATIO * med_w)
+        weights = _weights(d, e)
         num = np.sum(d * m * weights)
         den = np.sum(m * m * weights)
         if not np.isfinite(den) or den <= 0 or n_used < MIN_MATCH_POINTS:
@@ -282,12 +310,7 @@ def _compute_chi2(
 
     chi2_raw = float(np.sum(contrib))
     reduced = chi2_raw / n_used
-    sigma_eff = np.maximum(e, 0.1 * d_for_floor)
-    weights = 1.0 / (sigma_eff * sigma_eff)
-    med_w = float(np.nanmedian(weights[np.isfinite(weights) & (weights > 0)]))
-    if np.isfinite(med_w) and med_w > 0:
-        weights = np.minimum(weights, MAX_WEIGHT_MEDIAN_RATIO * med_w)
-    contrib_10pct = (resid * resid) * weights
+    contrib_10pct = contrib
     chi2_raw_10pct = float(np.sum(contrib_10pct))
     reduced_10pct = chi2_raw_10pct / n_used
     cap2 = float(chi2_sigma_cap) * float(chi2_sigma_cap)
@@ -361,6 +384,7 @@ def _autotype(
     chi2_sigma_cap: float,
     nonfield_odds_k: float,
     nonfield_extreme_odds_k: float,
+    fit_reddening: bool = False,
 ) -> pd.DataFrame:
     lo, hi = _common_template_bounds(templates)
     comp_df = comp_df[comp_df["wavelength_angstrom"].between(lo, hi)]
@@ -371,12 +395,16 @@ def _autotype(
     rows = []
     penalty_nonfield = 2.0 * math.log(float(nonfield_odds_k))
     penalty_nonfield_extreme = 2.0 * math.log(float(nonfield_extreme_odds_k))
-    for tid, t in templates.items():
+    avs = (_profile_reddening(data_w, data_f, data_e, templates, drop_worst_n, chi2_sigma_cap)
+           if fit_reddening else np.zeros(len(templates)))
+    for (tid, t), av in zip(templates.items(), avs):
         model_w = t["wavelength_angstrom"]
         model_f = t["flux_flambda"]
         result = _compute_chi2(
-            data_w, data_f, data_e, model_w, model_f, drop_worst_n, chi2_sigma_cap
+            data_w, data_f, data_e, model_w, model_f, drop_worst_n, chi2_sigma_cap, av
         )
+        if fit_reddening:
+            result.update(dust.parameters(av))
         grid_type = str(t.get("grid_type") or "")
         grid_norm = grid_type.strip().lower()
         if grid_norm == "field":
@@ -484,6 +512,9 @@ def _build_autotype_spectral_type_db_values(
     )
     if best_row.get("fit_version") == FIT_VERSION:
         comments += f"; fit_version={FIT_VERSION}"
+    if best_row.get("av") is not None:
+        comments += (f"; reddening={dust.VERSION}; av_mag={best_row['av']:.3f}"
+                     f"; rv={dust.RV}; av_max_mag={dust.MAX_AV:g}")
     if provenance_note:
         comments = f"{comments}; {str(provenance_note).strip()}"
     cnn_provenance = cnn_result if isinstance(cnn_result, dict) else {}
@@ -587,6 +618,7 @@ def _derive_simple_spectral_type(spectral_type: object) -> Optional[str]:
 
 
 DEFAULT_OPTIONS = {
+    "fit_reddening": True,
     "drop_worst_n": 5, "chi2_sigma_cap": 5.0,
     "nonfield_odds_k": 500.0, "nonfield_extreme_odds_k": 500000.0,
 }
@@ -639,7 +671,7 @@ def fit_spectrum(rows, template_rows, options=None):
         bad_residual, _ = _flag_residual_outliers_bestfit(
             fit, best, templates[int(best.moca_spherex_template_id)], bounds=_common_template_bounds(templates))
     bad = bad_error | bad_residual
-    final = calculate(fit[~bad].reset_index(drop=True)) if (~bad).sum() >= MIN_MATCH_POINTS else first
+    final = calculate(fit[~bad].reset_index(drop=True)) if bad.any() and (~bad).sum() >= MIN_MATCH_POINTS else first
     finite = final[final.selection_score.notna()]
     if finite.empty:
         finite = first[first.selection_score.notna()]
@@ -667,6 +699,8 @@ def fit_spectrum(rows, template_rows, options=None):
                 "wavelength_um": wavelength_um.tolist(), "flux": flux.tolist(),
                 "curve_wavelength_um": curve_w, "curve_flux": curve_f,
             })
+            if options["fit_reddening"]:
+                dust.attenuate_overlay(overlays[-1], row.av)
     return {
         "best": records[0], "matches": records, "overlays": overlays,
         "spectrum": {

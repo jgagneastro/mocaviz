@@ -148,7 +148,8 @@
       annotations.push({
         x: xBounds[1] - 0.005 * (xBounds[1] - xBounds[0]),
         y: (rowBounds[i] ? rowBounds[i][0] + laneGap * 0.24 : templateBounds[i][0] + shift - 0.5 * freeSpace) / unit,
-        xref: "x", yref: "y", text: "<b>" + escapeText(overlay.label) + "  χ²<sub>r</sub>=" +
+        xref: "x", yref: "y", text: "<b>" + escapeText(overlay.label) +
+          (finite(overlay.av) ? "  A<sub>V</sub>=" + overlay.av.toFixed(2) : "") + "  χ²<sub>r</sub>=" +
           (finite(chi2) ? chi2.toFixed(1) : "—") + "</b>",
         showarrow: false, xanchor: "right", yanchor: "middle", font: {color, size: pt(14, 11)},
       });

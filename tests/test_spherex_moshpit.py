@@ -223,6 +223,24 @@ class CandidateInputTests(unittest.TestCase):
         self.db.execute("UPDATE pcat_moshpit_candidates SET spectrum_json=? WHERE id=?",
                         (json.dumps(product), cid))
 
+    def test_foreground_setting_changes_l0_gate_without_stale_summary(self):
+        from mocaviz.spherex_reddening import transmission
+        wave = [1 + i / 8 for i in range(16)]
+        observed = 30 * transmission(wave, 6.)
+        for row in self.templates:
+            w = row["wavelength_angstrom"] / 1e4
+            i = wave.index(w)
+            # The L template has a red continuum but the wrong features.
+            f = observed[i] * (1 + .1 * (-1)**i) if row["spectral_type"] == "L3" else 30.
+            row["flux_flambda"] = f / w**2
+        self.set_product(2, observed.tolist())
+        self.db.execute("UPDATE pcat_moshpit_candidates SET moca_oid=NULL WHERE id=3")
+        for enable, label, total in ((False, "L3", 1), (True, "M6", 0), (False, "L3", 1)):
+            body = {"lane": "moshpit", "moca_oids": [42], "options": {"fit_reddening": enable}}
+            result = self.api("analyze", {**body, "candidate_id": 2}).get_json()
+            self.assertEqual(result["fit"]["best"]["display_type"], label)
+            self.assertEqual(self.api("queue-count", body).get_json()["total"], total)
+
     def test_main_queue_uses_shared_fit_before_count_sort_and_paging(self):
         for row in self.templates:
             late = row["moca_spherex_template_id"] == 1

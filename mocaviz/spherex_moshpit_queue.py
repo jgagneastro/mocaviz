@@ -9,7 +9,8 @@ from threading import Lock
 
 from astropy.coordinates import SkyCoord
 
-from .spherex_native_fit import NativeTemplateGrid, VERSION, fit_rows_on_grid
+from .spherex_fit import NativeReviewGrid
+from .spherex_native_fit import VERSION, fit_rows_on_grid
 from . import spherex_queue_metrics as metrics
 from . import spherex_review as review
 
@@ -54,7 +55,7 @@ def spectrum_summary(raw, grid, options):
     try:
         product = json.loads(raw)
         rows = spectral_rows(product)
-        standard = fit_rows_on_grid(rows, grid, ranking_only=True)[0]
+        standard = fit_rows_on_grid(rows, grid, {"fit_reddening": options["fit_reddening"]}, ranking_only=True)[0]
         current = fit_rows_on_grid(rows, grid, options, ranking_only=True)[0] if custom_priors(options) else standard
     except (ValueError, review.ReviewError):
         # No valid shared fit means this spectrum cannot enter the main queue.
@@ -87,7 +88,8 @@ def summaries(cur, candidates, options):
     if not candidates:
         return {}
     templates = review.template_rows(cur)
-    policy = (VERSION, review.fingerprint(templates), options["nonfield_odds_k"], options["nonfield_extreme_odds_k"])
+    policy = (VERSION, review.REDDENING_VERSION, review.fingerprint(templates), options["fit_reddening"],
+              options["nonfield_odds_k"], options["nonfield_extreme_odds_k"])
     result, missing = {}, []
     with _cache_lock:
         for row in candidates:
@@ -97,7 +99,7 @@ def summaries(cur, candidates, options):
                 _summaries.move_to_end(key)
             else:
                 missing.append(key[0])
-    grid = NativeTemplateGrid(templates) if missing else None
+    grid = NativeReviewGrid(templates) if missing else None
     for start in range(0, len(missing), 256):
         ids = missing[start : start + 256]
         # MariaDB prefixes COMPRESS() results with a four-byte length.

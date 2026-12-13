@@ -35,6 +35,7 @@ from .spherex_autotype_core import (
     DEFAULT_OPTIONS, FIT_VERSION, _build_autotype_spectral_type_db_values, fit_spectrum,
 )
 from .spherex_fit import is_native_cube, spectrum_fit
+from .spherex_reddening import VERSION as REDDENING_VERSION
 from .spherex_native_fit import VERSION as NATIVE_FIT_VERSION, SELECTION_VERSION
 
 review = Blueprint("spherex_review", __name__)
@@ -170,7 +171,7 @@ def bounded_float(value, name, low, high):
 
 def data_fingerprint(meta, spectrum, templates):
     version = NATIVE_FIT_VERSION if is_native_cube(meta) else FIT_VERSION
-    return fingerprint([spectrum, templates, version])
+    return fingerprint([spectrum, templates, version, REDDENING_VERSION])
 
 
 def fit_options(body):
@@ -178,6 +179,7 @@ def fit_options(body):
     if not isinstance(raw, dict) or set(raw) - set(DEFAULT_OPTIONS):
         raise ReviewError("Unsupported fit options.")
     return {
+        "fit_reddening": boolean(raw.get("fit_reddening"), DEFAULT_OPTIONS["fit_reddening"]),
         "drop_worst_n": integer(raw.get("drop_worst_n", 5), "Dropped points", 0, 100),
         "chi2_sigma_cap": bounded_float(raw.get("chi2_sigma_cap", 5), "Sigma cap", 0.1, 100),
         "nonfield_odds_k": bounded_float(raw.get("nonfield_odds_k", 500), "Non-field odds", 1, 1e9),
