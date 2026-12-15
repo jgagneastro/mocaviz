@@ -5,11 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
-  <script src="static/spectrum_compare/access.js?v=20260926-1"></script>
+  <script src="static/spectrum_compare/access.js?v=website-session-20261215"></script>
   <script>
-    window.comparisonAccess = SpectrumCompareAccess.fromURL(location.href);
-    // Keep supplied URL credentials for reloads/bookmarks. Explicit sign-out
-    // removes them; no-referrer prevents forwarding them to linked reports.
+    const websiteSession = window.document?.documentElement?.hasAttribute("data-moca-session");
+    window.comparisonAccess = SpectrumCompareAccess.fromURL(location.href, websiteSession);
   </script>
   <title>MOCAdb reduction comparison</title>
   <style>
@@ -190,7 +189,7 @@
     controllers.add(controller);
     try {
       const response=await fetch(new URL(path.replace(/^\/api\//,''),apiBase),{
-        signal:controller.signal,headers:access.headers(),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'
+        signal:controller.signal,headers:access.headers(),cache:'no-store',credentials:'same-origin',referrerPolicy:'no-referrer'
       });
       const data=await response.json();
       if(response.status===401||response.status===403)signOut(data.error||'Credentials were rejected.');

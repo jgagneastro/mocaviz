@@ -27,6 +27,7 @@ from threading import Event, Lock
 from typing import Any, Mapping, Sequence
 from urllib.parse import quote_plus
 
+from mocaviz import moca_session
 from mocaviz.astrometry_jobs import FitJobs, FitControl, FitBusy, FitLimitReached, current_control
 from mocaviz.rvbam_payload_archive import PAYLOAD_COLUMNS, PayloadArchive
 
@@ -166,7 +167,10 @@ def _is_local_rvbam_api_request() -> bool:
 def _is_cacheable_api_request() -> bool:
     return (
         request.method == "GET"
-        and request.endpoint not in {"legacy_radial_velocities_options","legacy_radial_velocities_data"}
+        and not moca_session.active()
+        and not getattr(g, "linking", False)
+        and request.endpoint not in {"legacy_radial_velocities_options","legacy_radial_velocities_data",
+                                     "auth_context", "moca_session_status"}
         and request.blueprint not in {"gnirs_planner", "gnirs_planner_compat"}
         and request.blueprint not in {"spectrum_compare", "spectrum_compare_compat"}
         and request.blueprint not in {"spherex_review", "spherex_review_compat"}
@@ -777,6 +781,25 @@ GAIA_CMD_SPT_AXIS_SEQUENCE_IDS = {
 
 
 def _db_config(args: dict[str, Any]) -> dict[str, str]:
+    if has_request_context() and getattr(g, "moca_dynamic", False):
+        account = moca_session.account()
+        if account:
+            return {"host": "mocadb.ca", "port": "3306", "username": account["user"],
+                    "password": account["password"], "dbname": moca_session.PRIVATE}
+        # CLI and review clients may still supply their own credentials.
+        # Never fill gaps in a web request with an ambient MOCA_* or ATM_* account.
+        user = args.get("user") or args.get("username")
+        password = args.get("pwd") or args.get("password")
+        schema = args.get("dbase") or args.get("db") or args.get("database")
+        if (user in MOCA_TEAM_USERS and password and schema == moca_session.PRIVATE):
+            return {"host": "mocadb.ca", "port": "3306", "username": user,
+                    "password": password, "dbname": schema}
+        if _as_bool(args.get("mock")) and schema == moca_session.PRIVATE:
+            # The local synthetic-data API uses the requested schema as a fixture selector.
+            return {"host": "mocadb.ca", "port": "3306", "username": user if user in MOCA_TEAM_USERS else "",
+                    "password": "", "dbname": schema}
+        return {"host": "mocadb.ca", "port": "3306", "username": DEFAULT_USERNAME,
+                "password": DEFAULT_PASSWORD, "dbname": DEFAULT_DBNAME}
     username = args.get("user") or args.get("username") or os.environ.get("MOCA_USERNAME", DEFAULT_USERNAME)
     dbname = (
         args.get("dbase")
@@ -793,6 +816,20 @@ def _db_config(args: dict[str, Any]) -> dict[str, str]:
         "dbname": dbname,
         "port": args.get("port") or os.environ.get("MOCA_PORT", "3306"),
     }
+
+
+_CACHE_SALT = os.urandom(32)
+
+
+def _cache_principal(cfg):
+    # The same account name can be presented by an unrelated API caller.
+    # Never let a guessed username (or an invalid password) replay a warm result.
+    if moca_session.active():
+        return "website:collaborators"
+    if cfg["username"] == DEFAULT_USERNAME and cfg["dbname"] == DEFAULT_DBNAME:
+        return DEFAULT_USERNAME
+    identity = json.dumps([cfg["username"], cfg["password"]]).encode()
+    return "client:" + hashlib.blake2s(identity, key=_CACHE_SALT).hexdigest()
 
 
 def _is_private_db(args: dict[str, Any]) -> bool:
@@ -822,6 +859,8 @@ def _provided_db_password(args: dict[str, Any]) -> str:
 
 
 def _auth_context(args: dict[str, Any]) -> dict[str, Any]:
+    if moca_session.active():
+        return {"role": "collaborators", "has_credentials": True, "private_db": True, "source": "session"}
     cfg = _db_config(args)
     username = str(cfg.get("username") or "").strip().lower()
     has_credentials = username in MOCA_TEAM_USERS and bool(_provided_db_password(args))
@@ -841,7 +880,10 @@ def _spherex_vetting_available(args: dict[str, Any]) -> bool:
 
 @lru_cache(maxsize=8)
 def _engine(connection_string: str):
-    return create_engine(connection_string, pool_pre_ping=True, pool_recycle=1800)
+    opts = {}
+    if "@mocadb.ca:" in connection_string:
+        opts = {"ssl": {"verify_mode": False, "check_hostname": False}}
+    return create_engine(connection_string, pool_pre_ping=True, pool_recycle=1800, connect_args=opts)
 
 
 def _parse_spt_label(label: str | None) -> float | None:
@@ -1852,7 +1894,7 @@ def _cache_key(args: dict[str, Any]) -> str:
     return "|".join([
         cfg["host"],
         cfg["port"],
-        cfg["username"],
+        _cache_principal(cfg),
         cfg["dbname"],
         str(spt_min),
         str(spt_max),
@@ -1961,6 +2003,8 @@ def _shared_page_cache_namespace(namespace: str) -> str:
 
 
 def _shared_page_cache_path(namespace: str, cache_key: str) -> Path | None:
+    if moca_session.active() or "client:" in cache_key:
+        return None
     if SHARED_PAGE_CACHE_DIR is None:
         return None
     digest = hashlib.sha256(str(cache_key).encode("utf-8")).hexdigest()
@@ -3531,7 +3575,7 @@ def _apply_mock_bdphot_association_highlights(payload: dict[str, Any], args: dic
 
 def _spt_db_cache_key(args: dict[str, Any]) -> str:
     cfg = _db_config(args)
-    return "|".join([cfg["host"], cfg["port"], cfg["username"], cfg["dbname"]])
+    return "|".join([cfg["host"], cfg["port"], _cache_principal(cfg), cfg["dbname"]])
 
 
 def _spt_parse_specid_values(raw: Any) -> list[int]:
@@ -9654,7 +9698,7 @@ def _gaia_cmd_cache_key(args: dict[str, Any], selection: dict[str, Any]) -> str:
     return "|".join([
         "gaia-split-samples-v6",
         cfg["host"],
-        cfg["username"],
+        _cache_principal(cfg),
         cfg["dbname"],
         selection["x1"],
         selection["x2"],
@@ -11269,7 +11313,7 @@ def _bd_evolution_cache_key(args: dict[str, Any], max_objects: int) -> str:
     return "|".join([
         cfg["host"],
         cfg["port"],
-        cfg["username"],
+        _cache_principal(cfg),
         cfg["dbname"],
         BD_EVOLUTION_CACHE_SCHEMA,
         str(max_objects),
@@ -11288,7 +11332,7 @@ def _bd_evolution_track_cache_key(args: dict[str, Any]) -> str:
     return "|".join([
         cfg["host"],
         cfg["port"],
-        cfg["username"],
+        _cache_principal(cfg),
         cfg["dbname"],
         BD_EVOLUTION_CACHE_SCHEMA,
         "mock" if args.get("mock") in {"1", "true", "yes"} else "database",
@@ -15479,7 +15523,7 @@ def _xyzuvw_db_cache_key(args: dict[str, Any], selection: dict[str, Any]) -> str
     cfg = _db_config(args)
     return "|".join([
         cfg["host"],
-        cfg["username"],
+        _cache_principal(cfg),
         cfg["dbname"],
         "folded-subgroups-v2",
         "".join(selection["axes"]),
@@ -15501,7 +15545,7 @@ def _xyzuvw_base_cache_key(args: dict[str, Any], selection: dict[str, Any]) -> s
     cfg = _db_config(args)
     return "|".join([
         cfg["host"],
-        cfg["username"],
+        _cache_principal(cfg),
         cfg["dbname"],
         "folded-subgroups-base-v2",
         ",".join(selection["aids"]),
@@ -16411,7 +16455,7 @@ def _moca_explorer_cache_key(args: dict[str, Any], selection: dict[str, Any]) ->
     cfg = _db_config(args)
     return "|".join([
         cfg["host"],
-        cfg["username"],
+        _cache_principal(cfg),
         cfg["dbname"],
         "moca-explorer-v4-active-view",
         ",".join(selection["aids"]),
@@ -17635,6 +17679,8 @@ def _tfage_requested_curve_role(args: dict[str, Any]) -> str:
 
 
 def _tfage_db_config(args: dict[str, Any], scope: str) -> dict[str, str]:
+    if has_request_context() and getattr(g, "moca_dynamic", False):
+        return _db_config(args)
     if scope == "object":
         return {
             "host": (
@@ -17692,7 +17738,7 @@ def _tfage_cache_key(args: dict[str, Any], scope: str, target: int | str | None)
     cfg = _tfage_db_config(args, scope)
     return "|".join([
         cfg["host"],
-        cfg["username"],
+        _cache_principal(cfg),
         cfg["dbname"],
         cfg["port"],
         TRUEFLOW_AGE_CACHE_SCHEMA,
@@ -18539,7 +18585,7 @@ def _tfage_membership_age_payload_from_engine(
         return None
 
     cbs_public_filter = (
-        "AND cbs.is_public = 1"
+        "AND cbs.is_public = 0"
         if private_schema and "is_public" in cbs_cols
         else ""
     )
@@ -20669,7 +20715,7 @@ def _astrometry_db_cache_key(args: dict[str, Any], oid: int) -> str:
     return "|".join([
         "ignored-measurements-v2",
         cfg["host"],
-        cfg["username"],
+        _cache_principal(cfg),
         cfg["dbname"],
         str(int(oid)),
         str(_include_merged_astrometry(args)),
@@ -31683,7 +31729,7 @@ def _banyan_sigma_run_cache_key(args: Mapping[str, Any], payload: Mapping[str, A
     cache_payload = {
         "schema": BANYAN_SIGMA_CACHE_SCHEMA,
         "host": cfg.get("host"),
-        "username": cfg.get("username"),
+        "username": _cache_principal(cfg),
         "dbname": cfg.get("dbname"),
         "payload": payload,
     }
@@ -32080,7 +32126,7 @@ def _retrieval_cache_key(args: dict[str, Any], *parts: Any) -> str:
         "retrieval-explorer-v2",
         str(cfg.get("host") or ""),
         str(cfg.get("port") or ""),
-        str(cfg.get("username") or ""),
+        _cache_principal(cfg),
         str(cfg.get("dbname") or ""),
         *[str(part) for part in parts],
     ])

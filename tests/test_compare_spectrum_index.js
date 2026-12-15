@@ -81,7 +81,7 @@ test('menu count follows search, legacy filters, camera replacement, and empty r
   const render = html.slice(html.indexOf('function renderIndex(){'), html.indexOf('async function loadPackages(){'));
   const elements = {
     filter: { value: '' }, 'only-legacy': { checked: false }, sort: { value: 'modified-desc' },
-    'filter-count': {}, prev: {}, next: {}, first: {}, last: {}, wiseview: {}, 'open-report': {},
+    'open-orders': {}, 'open-joint-fit': {}, 'filter-count': {}, prev: {}, next: {}, first: {}, last: {}, wiseview: {}, 'open-report': {},
     spectra: { replaceChildren(...children) { this.children = children; } },
   };
   const state = { index: rows, active: -1 };

@@ -1,6 +1,6 @@
 """Small projections for the linked canvas and SVG views."""
 from flask import request, jsonify, abort, Response
-from mocaviz import app as science
+from mocaviz import app as science, moca_session
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from collections import OrderedDict
@@ -24,6 +24,18 @@ def public_engine():
     )
 
 
+def catalogue_engine():
+    if moca_session.active():
+        return science._engine(science._connection_string({}))
+    return public_engine()
+
+
+def calculation_sql(sql):
+    # Only the private schema has both public and private calculations.
+    return re.sub(r"/\*private:(\w+)\*/", lambda m: f" AND {m[1]}.is_public=0"
+                  if moca_session.active() else "", sql)
+
+
 MEMBERS = """
 SELECT m.moca_oid, m.designation, m.moca_mtid, m.spectral_type, m.banyan_prob,
  m.x_pc, m.y_pc, m.z_pc,
@@ -32,13 +44,13 @@ SELECT m.moca_oid, m.designation, m.moca_mtid, m.spectral_type, m.banyan_prob,
  COALESCE(m.w_kms, IF(rv.id IS NULL,NULL,raw.w_kms)) AS w_kms,
  m.bmag-m.rmag AS bp_rp, m.gmag-m.dmod AS abs_g,
  m.prot_days, m.gaia_act,
- (SELECT 1000*MAX(w.ew_angstrom) FROM calc_equivalent_widths_combined w WHERE w.moca_oid=m.moca_oid AND w.moca_spid IN ('li','li_lowres') AND w.ignored=0) AS ewli,
- (SELECT MIN(w.ew_angstrom) FROM calc_equivalent_widths_combined w WHERE w.moca_oid=m.moca_oid AND w.moca_spid IN ('ha','halpha','h_alpha') AND w.ignored=0) AS ewha
+ (SELECT 1000*MAX(w.ew_angstrom) FROM calc_equivalent_widths_combined w WHERE w.moca_oid=m.moca_oid AND w.moca_spid IN ('li','li_lowres') AND w.ignored=0/*private:w*/) AS ewli,
+ (SELECT MIN(w.ew_angstrom) FROM calc_equivalent_widths_combined w WHERE w.moca_oid=m.moca_oid AND w.moca_spid IN ('ha','halpha','h_alpha') AND w.ignored=0/*private:w*/) AS ewha
 FROM summary_all_members m
-LEFT JOIN calc_uvw_raw raw ON raw.moca_oid=m.moca_oid AND raw.ignored=0
+LEFT JOIN calc_uvw_raw raw ON raw.moca_oid=m.moca_oid AND raw.ignored=0/*private:raw*/
  AND m.u_kms IS NULL AND m.v_kms IS NULL AND m.w_kms IS NULL
 LEFT JOIN calc_radial_velocities_combined rv ON rv.id=raw.combined_rv_id
- AND rv.moca_oid=m.moca_oid AND rv.ignored=0 AND rv.radial_velocity_kms IS NOT NULL
+ AND rv.moca_oid=m.moca_oid AND rv.ignored=0/*private:rv*/ AND rv.radial_velocity_kms IS NOT NULL
 WHERE m.moca_aid=:aid AND m.moca_mtid IN ('BF','HM','CM','LM')
 HAVING (x_pc IS NOT NULL AND y_pc IS NOT NULL AND z_pc IS NOT NULL)
     OR (u_kms IS NOT NULL AND v_kms IS NOT NULL AND w_kms IS NOT NULL)
@@ -60,10 +72,10 @@ SELECT mo.moca_oid,mo.designation,'Target' AS moca_mtid,s.spectral_type,NULL AS 
  IF(g.parallax>0,g.phot_g_mean_mag+5*LOG10(g.parallax)-10,NULL) AS abs_g,
  r.prot_days,NULL AS gaia_act,NULL AS ewli,NULL AS ewha
 FROM moca_objects mo LEFT JOIN data_spectral_types s ON s.moca_oid=mo.moca_oid AND s.adopted=1 AND s.ignored=0
-LEFT JOIN calc_xyz x ON x.moca_oid=mo.moca_oid AND x.ignored=0
-LEFT JOIN calc_uvw_raw v ON v.moca_oid=mo.moca_oid AND v.ignored=0
+LEFT JOIN calc_xyz x ON x.moca_oid=mo.moca_oid AND x.ignored=0/*private:x*/
+LEFT JOIN calc_uvw_raw v ON v.moca_oid=mo.moca_oid AND v.ignored=0/*private:v*/
  AND EXISTS (SELECT 1 FROM calc_radial_velocities_combined cr
-             WHERE cr.id=v.combined_rv_id AND cr.moca_oid=v.moca_oid AND cr.ignored=0 AND cr.radial_velocity_kms IS NOT NULL)
+             WHERE cr.id=v.combined_rv_id AND cr.moca_oid=v.moca_oid AND cr.ignored=0/*private:cr*/ AND cr.radial_velocity_kms IS NOT NULL)
 LEFT JOIN cat_gaiadr3 g ON g.moca_oid=mo.moca_oid
 LEFT JOIN data_rotation_periods r ON r.moca_oid=mo.moca_oid AND r.adopted=1 AND r.ignored=0
 WHERE mo.moca_oid=:oid LIMIT 1
@@ -81,10 +93,10 @@ AND j.magnitude IS NOT NULL AND k.magnitude IS NOT NULL AND j.magnitude_unc>0 AN
 
 
 def data_for(aid, oid, brown):
-    with public_engine().connect() as conn:
+    with catalogue_engine().connect() as conn:
 
         def rows(sql):
-            return conn.execute(text(sql), dict(aid=aid, oid=oid)).fetchall()
+            return conn.execute(text(calculation_sql(sql)), dict(aid=aid, oid=oid)).fetchall()
 
         if brown:
             data = rows(
@@ -152,7 +164,7 @@ locks = [Lock() for i in range(19)]
 
 
 def cached(aid, oid, brown):
-    key = ("" if oid or brown else aid, oid, brown)
+    key = (moca_session.active(), "" if oid or brown else aid, oid, brown)
     with locks[hash(key) % len(locks)]:
         with cache_lock:
             if key in cache:
@@ -205,7 +217,7 @@ def lab():
 
 
 def spectrum(oid):
-    with public_engine().connect() as conn:
+    with catalogue_engine().connect() as conn:
         return conn.execute(
             text(
                 """SELECT m.moca_specid FROM moca_spectra m WHERE m.moca_oid=:oid AND COALESCE(m.ignored,0)=0

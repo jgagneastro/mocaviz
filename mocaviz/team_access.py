@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from flask import Response, g, jsonify, request, redirect
 from . import gnirs_planner as planner
+from . import moca_session
 from . import app as science
 
 TEAM_TOOLS = frozenset({"gnirs-planner", "legacy-radial-velocities"})
@@ -61,6 +62,8 @@ def authenticate():
     # HTML, links, client storage or query parameters. Accept explicit request
     # headers from existing clients. A role name alone grants no access.
     g.team_route = True
+    if moca_session.active():
+        return moca_session.account()
     user = request.headers.get("X-MOCA-User")
     password = request.headers.get("X-MOCA-Password")
     auth = request.authorization if normalize_path().startswith("team") else None
@@ -83,6 +86,8 @@ def legacy(operation, account):
     # Never use query parameters as connection settings. The caller's identity
     # was checked against MySQL on this request, including for warm caches.
     if operation == "cache/clear":
+        if moca_session.active():
+            return Response(status=403)
         if request.method != "POST" or not request.is_json:
             return Response(status=405)
         return science.legacy_radial_velocities_clear_cache()

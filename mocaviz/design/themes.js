@@ -38,7 +38,7 @@ if(!isViz){
  if(signedIn&&previous!==String(solar))setCookie('mocaBaseTheme',solar,6*3600)
  if(!signedIn&&previous!=null)setCookie('mocaBaseTheme','',0)
 }
-const defaultSite=()=> (isViz?cookie('mocaBaseTheme')===String(solar):signedIn)?solar:0
+const defaultSite=()=> (isViz?(root.hasAttribute('data-moca-session')||cookie('mocaBaseTheme')===String(solar)):signedIn)?solar:0
 function read(key,fallback){
  const linked=new URLSearchParams(location.search).get(key)
  if(/^[0-5]$/.test(linked))return Number(linked)

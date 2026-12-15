@@ -19,6 +19,12 @@ from werkzeug.serving import run_simple
 
 load_dotenv()
 
+# Passenger and the standalone planner can share the existing private catalogue.
+# Never seed it at startup or create a file per process.
+_shared_gnirs = "/var/lib/mocaviz/gnirs.sqlite"
+if os.path.isfile(_shared_gnirs) and not os.path.islink(_shared_gnirs):
+    os.environ.setdefault("MOCAVIZ_GNIRS_CACHE_FILE", _shared_gnirs)
+
 from mocaviz.app import app as production_app
 from mocaviz.studio import install as install_studio
 

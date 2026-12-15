@@ -1,12 +1,13 @@
 {% macro t(en,frtext) -%}{{ frtext if fr else en }}{%- endmacro %}
 {% macro icon(name) -%}<svg class="mv-icon" aria-hidden="true"><use href="/design/icons.svg#{{name}}"/></svg>{%- endmacro %}
 <!DOCTYPE html>
-<html lang="{{lang}}" data-view="{{view}}" data-tool="{{key}}">
+<html lang="{{lang}}" data-view="{{view}}" data-tool="{{key}}"{% if website_session %} data-moca-session{% endif %}>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{entry.title[fr] if entry else t("Visualize MOCAdb","Visualiser MOCAdb")}} · MOCAviz</title>
 <link rel="icon" href="/design/mocadb-mark.webp">
 <link rel="preload" href="/design/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script src="{{asset('session.js')}}" defer></script>
 {{nativehead}}
 <link rel="stylesheet" href="{{asset('studio.css')}}">
 {% if view=='native' %}<link rel="stylesheet" href="{{asset('native.css')}}">{% if fr %}<script src="{{asset('fr.js')}}"></script><script src="{{asset('extra-fr.js')}}"></script>{% endif %}<script src="{{asset('figures.js')}}"></script><script src="{{asset('localize.js')}}"></script><script src="{{asset('native.js')}}"></script>
@@ -19,6 +20,7 @@
   <a class="mv-logo" href="{{link('')}}" aria-label="MOCAviz"><img src="/design/mocadb-mark.webp" width="37" height="37" alt=""><span>MOCA<b>viz</b></span></a>
   <button id="tool-switch" aria-haspopup="dialog">{{icon('grid')}}<span>{{t('All tools','Tous les outils')}}</span>{{icon('down')}}</button>
   <span class="mv-spacer"></span>
+  {% if website_session %}<a class="mv-other mv-account" href="https://mocadb.ca/{{lang}}/profile">{{t('Collaborator','Accès collaborateur')}}</a>{% endif %}
   {% if not entry and not verified %}<a class="mv-other" href="/team/?lang={{lang}}">{{t('Collaborator access','Accès des collaborateurs')}}</a>{% endif %}
   <a class="mv-other" href="https://mocadb.ca/{{lang}}/">MOCAdb {{icon('external')}}</a>
   <a class="mv-other" href="https://github.com/mocadb" title="GitHub" aria-label="GitHub">{{icon('git')}}<span>GitHub</span></a>
@@ -75,7 +77,7 @@
 <dialog id="mv-info" class="mv-pop">
  <button data-close aria-label="{{t('Close','Fermer')}}">{{icon('close')}}</button>
  <h2>{{entry.title[fr]}}</h2><p>{{entry.about[fr]}}</p>
- {% if not verified %}<a class="mv-action" href="{{link(interface='classic')}}">{{t('Classic interface','Interface classique')}} {{icon("external")}}</a>{% endif %}
+ {% if classic %}<a class="mv-action" href="{{link(interface='classic')}}">{{t('Classic interface','Interface classique')}} {{icon("external")}}</a>{% endif %}
  </dialog>
 {% if view=='native' %}{{markup}}{% elif view=='bench' %}
 <iframe class="studio-workspace" title="{{entry.title[fr]}}" src="{{link(workspace=1)}}"></iframe>

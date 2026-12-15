@@ -23,6 +23,7 @@ sys.dont_write_bytecode = True
 import numpy as np
 import pandas as pd
 import pymysql
+from mocaviz import moca_session
 from flask import Blueprint, Response, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
@@ -189,7 +190,9 @@ def fit_options(body):
 
 
 def credentials():
-    """Require explicit request credentials. The web client supplies headers."""
+    """Never promote website access to management or to another account."""
+    if moca_session.active():
+        return {**moca_session.account(), "database": moca_session.PRIVATE}
     def supplied(keys, header):
         values = [request.args[k] for k in keys if k in request.args]
         if request.headers.get(header) is not None:

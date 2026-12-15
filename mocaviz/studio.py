@@ -17,7 +17,7 @@ from flask import (
 from markupsafe import Markup
 from .app import app as science
 from flask import g
-from . import studio_data, team_access
+from . import moca_session, studio_data, team_access
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
@@ -227,6 +227,10 @@ def install(app):
     app.add_url_rule(
         "/api/studio/banyan", "studio_banyan", run_banyan, methods=["POST"]
     )
+    app.add_url_rule("/api/session/status", "moca_session_status", moca_session.status)
+    # Verification must run before the scientific API's encoded-response cache.
+    app.before_request_funcs.setdefault(None, []).insert(0, moca_session.authorize)
+    app.after_request_funcs.setdefault(None, []).insert(0, moca_session.protect)
     app.before_request(team_access.guard)
     app.before_request(page)
     app.after_request(team_access.private_response)
@@ -285,7 +289,9 @@ def page():
         "mock" in request.args and not review_demo
     ):
         return redirect("/" + key + "?" + urlencode(params()))
-    if request.args.get("interface") == "classic" and not verified:
+    classic = (not verified or (moca_session.active() and key in tools
+                               and key not in team_access.PRIVATE_MENU))
+    if request.args.get("interface") == "classic" and classic:
         return
     if key in aliases and key not in tools:
         return redirect("/" + aliases[key] + "?" + urlencode(params()))
@@ -329,7 +335,7 @@ def page():
         return (
             (
                 "/team/"
-                if verified and (not slug or slug in team_access.TEAM_TOOLS)
+                if verified and ((not slug and not moca_session.active()) or slug in team_access.TEAM_TOOLS)
                 else ("/js/" if not slug else "/")
             )
             + slug
@@ -346,6 +352,8 @@ def page():
         "studio.html",
         tools=visible,
         verified=verified,
+        website_session=moca_session.active(),
+        classic=classic,
         entry=entry,
         groups={
             k: v
@@ -368,7 +376,7 @@ def finish_page(res):
     api = request.path.startswith("/api/studio/")
     if api:
         res.headers["Cache-Control"] = "private, no-store"
-    if res.mimetype != "text/html" and not api:
+    if getattr(g, "moca_binding", False) or (res.mimetype != "text/html" and not api):
         return res
     res.headers["Referrer-Policy"] = "no-referrer"
     res.headers["X-Content-Type-Options"] = "nosniff"
@@ -396,9 +404,10 @@ def finish_page(res):
         lang = "fr" if request.args.get("lang") == "fr" else "en"
         res.direct_passthrough = False
         doc = res.get_data(as_text=True)
+        marker = " data-moca-session" if moca_session.active() else ""
         doc = re.sub(
             r"<html\b[^>]*>",
-            f'<html lang="{lang}" data-tool="{key}" data-workspace>',
+            f'<html lang="{lang}" data-tool="{key}" data-workspace{marker}>',
             doc,
             count=1,
             flags=re.I,
@@ -417,6 +426,7 @@ def finish_page(res):
             f'<link rel="stylesheet" href="{asset("workspace.css")}"></head>',
             1,
         )
+        res.close()
         res.set_data(doc.replace("+/-", "±"))
         for name in ["ETag", "Last-Modified", "Content-Range", "Accept-Ranges"]:
             res.headers.pop(name, None)

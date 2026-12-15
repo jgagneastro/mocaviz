@@ -1,6 +1,7 @@
 (() => {
   "use strict";
   const $ = (id) => document.getElementById(id);
+  const websiteSession = document.documentElement.hasAttribute("data-moca-session");
   const auth = {user:"",password:"",database:"mocadb_private_tables"};
   const loginText=(en,fr)=>document.documentElement.lang==="fr"?fr:en;
   const params = new URLSearchParams(location.search);
@@ -234,13 +235,13 @@
       const url = new URL("api/spherex-review/" + operation, base);
       // The tab sends credentials to this origin in request headers only.
       const headers = {"Content-Type": "application/json"};
-      if (!demo) {
+      if (!demo && !websiteSession) {
         headers["X-MOCA-User"] = auth.user || "";
         headers["X-MOCA-Password"] = auth.password || "";
         headers["X-MOCA-Database"] = auth.database || "";
       }
       const response = await fetch(url, {method: "POST", headers, body: JSON.stringify({...body, mock: demo}),
-        signal: controller.signal, cache: "no-store", credentials: "omit", redirect:"error", referrerPolicy: "no-referrer"});
+        signal: controller.signal, cache: "no-store", credentials: websiteSession ? "same-origin" : "omit", redirect:"error", referrerPolicy: "no-referrer"});
       const payload = await response.json();
       if (!response.ok || !payload.ok) {
         const failure = new Error(payload.error || "Request failed.");
@@ -1111,6 +1112,6 @@
     });
     login.showModal();
   }
-  if (demo) start();
+  if (demo || websiteSession) start();
   else requestAccess();
 })();

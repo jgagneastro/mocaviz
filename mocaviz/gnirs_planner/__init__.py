@@ -18,6 +18,7 @@ import pymysql
 from flask import Blueprint, Response, jsonify, request
 
 from . import cache
+from mocaviz import moca_session
 from .builder import rebuild
 from .catalog import Catalog
 from .visibility import target_windows
@@ -37,7 +38,9 @@ class AccessError(Exception):
 
 
 def credentials():
-    """Only explicit request values; never env, .env, files or cached engines."""
+    """A live website session or explicit credentials for a separate client."""
+    if moca_session.active():
+        return moca_session.account()
     if request.path.startswith("/team/api/gnirs/"):
         auth = request.authorization
         if (not auth or auth.type.lower() != "basic" or auth.username != "collaborators"
@@ -169,7 +172,10 @@ def api(operation):
     auth = None
     try:
         auth = credentials()
-        if request.headers.get("Origin") and urlsplit(request.headers["Origin"]).netloc != request.host:
+        # Session POSTs already passed the site origin / Fetch Metadata check.
+        # A no-referrer request from the planner can carry Origin: null.
+        if (not moca_session.active() and request.headers.get("Origin")
+                and urlsplit(request.headers["Origin"]).netloc != request.host):
             raise AccessError("Use the planner from its own site.")
         if not request.is_json:
             raise AccessError("Provide a JSON request.", 415)
@@ -186,6 +192,8 @@ def api(operation):
             pass
         path = cache.cache_path()
         if operation == "regenerate":
+            if moca_session.active() and body.get("action") == "start":
+                raise AccessError("A website session is read-only.")
             if body.get("action") == "start":
                 cache.metadata(path)  # Require the initial imported calibration bundle.
                 fd = cache.acquire_rebuild(path)

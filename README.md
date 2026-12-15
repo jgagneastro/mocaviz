@@ -45,21 +45,31 @@ MOCAviz is tested with Python 3.11+.
 
 ## Bilingual directory and collaborator access
 
-The production entry point loads the directory and tools at both / and /js/.
-Use ?lang=fr for French and ?mode=full for advanced controls. The simplified
-explorers query the public schema. Browser preferences contain display settings.
+The production entry point loads the directory and tools at both `/` and `/js/`.
+Use `?lang=fr` for French and `?mode=full` for advanced controls.
 
-Use the Collaborator access link to open /team/ over HTTPS. The browser sends
-HTTP authentication within the team path. The server verifies the collaborators
-account against MySQL before listing the private pages or loading results.
-GNIRS and Legacy RV use /team/gnirs-planner and /team/legacy-radial-velocities.
-Use a private browsing session on shared computers and close all its windows
-when finished. Keep database credentials out of links, bookmarks and logs.
+Sign in at [MOCAdb](https://mocadb.ca/en/profile) in the same browser.
+Both simplified and full views then use collaborator data. The directory
+includes GNIRS and Legacy RV. Signing out of MOCAdb revokes the linked session.
+Guests use the public catalogue. The separate HTTP login at `/team/` remains
+available to clients that use it independently.
+
+The website sets a sign-in hint and binds a digest of a separate, host-only
+MOCAviz cookie. MOCAviz checks the binding against the live website session
+before reading data or serving cached results. The website session grants
+read-only collaborator access. It cannot grant management privileges.
+
+For deployment, the MOCAviz service account reads its collaborator password
+from `~/.config/mocaviz/collaborator-password` (mode 0600, parent 0700) outside
+the web root, or from `MOCAVIZ_COLLABORATOR_PASSWORD`. Update the private
+setting when rotating that account. Keep the default account public and
+credentials out of Git, links, logs and browser storage.
 
 ## SPHEREx autotype and visual quality review
 
 The /spherex-autotype and /spherex-review pages support SPIFF, SPIFFStacker and
-SUBLIMEaperture spectra directly from MOCAdb. Use the sign-in dialog for each tab. Database changes require management access.
+SUBLIMEaperture spectra directly from MOCAdb. A linked website session opens the review in read-only mode.
+Other users can sign in separately. Database changes require management access.
 Figures render in the browser without server file output. See [usage, security and deployment
 instructions](docs/spherex-review.md), including the proxy logging/buffering
 settings needed to retain the no-file-write contract in production.

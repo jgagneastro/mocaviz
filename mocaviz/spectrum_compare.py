@@ -25,6 +25,7 @@ from typing import Any, Iterable, List, Tuple
 
 import pymysql
 from pymysql.cursors import DictCursor
+from mocaviz import moca_session
 from flask import Blueprint, Response, g, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
@@ -37,7 +38,9 @@ class AccessError(Exception):
 
 
 def credentials() -> dict[str, str]:
-    """Headers populated from the page URL; no saved credentials or fallback."""
+    """Use the verified website identity or require explicit API headers."""
+    if moca_session.active():
+        return moca_session.account()
     if any(key in request.args for key in (
         "user", "username", "pwd", "password", "dbase", "db", "database", "host", "port"
     )):

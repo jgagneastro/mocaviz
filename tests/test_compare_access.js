@@ -70,3 +70,18 @@ test('absent or public credentials cannot load the tool; explicit form entry can
   access.set('collaborators', randomBytes(16).toString('hex'));
   assert.equal(access.ready(), true);
 });
+
+test('a linked website session opens comparisons without credential headers', () => {
+  const startup = html.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+  const context = {
+    window: { document: { documentElement: { hasAttribute: name => name === 'data-moca-session' } } },
+    location: {href: 'https://dataviz.mocadb.ca/spectrum-compare?workspace=1'},
+    SpectrumCompareAccess: {fromURL},
+  };
+  runInNewContext(startup, context);
+  const access = context.window.comparisonAccess;
+  assert.equal(access.ready(), true);
+  assert.deepEqual(access.headers(), {});
+  access.clear();
+  assert.equal(access.ready(), false);
+});
