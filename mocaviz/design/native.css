@@ -108,9 +108,10 @@ body.mv .app-shell{min-height:0;height:auto;background:var(--mv-bg);padding:0 22
 }
 #spe-availability a:hover {text-decoration:underline}
 #spe-availability a + button {background:var(--light);color:var(--ink);border:1px solid var(--line)}
-.spe-no-data .spectra-plot-frame {position:relative;display:grid;place-items:center;min-height:320px}
+#spe-visual-area.spe-no-data {grid-template-rows:auto}
+#spe-visual-area.spe-no-data .spectra-plot-frame {position:relative;display:grid;place-items:center;min-height:clamp(320px,42vh,460px);height:auto}
 .spe-no-data #spe-availability {text-align:center;padding:26px}
 .spe-no-data #spe-availability strong {font-size:clamp(18px,2vw,24px)}
 .spe-no-data #spe-availability p {margin:10px auto 18px}
 .spe-no-data #spe-plot {position:absolute;inset:0;visibility:hidden}
-.spe-no-data :is(.spectra-toolbar,.spectra-table-area) {display:none!important}
+#spe-visual-area.spe-no-data :is(.spectra-toolbar,.spectra-table-area) {display:none!important}
