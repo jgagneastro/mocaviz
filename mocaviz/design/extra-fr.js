@@ -768,8 +768,86 @@ Object.assign(map,{
  "open member query": "Ouvrir la requête des membres",
  "select an association to build branch links.": "Sélectionnez une association pour afficher les liens de sa branche."
 })
+// Companion Explorer builds these labels after the catalog response arrives.
+const companionAxes = {
+ 'Projected Physical Separation (AU)':'Séparation physique projetée (ua)',
+ 'Projected Angular Separation (mas)':'Séparation angulaire projetée (mas)',
+ 'Total System Mass (M_sun)':'Masse totale du système (M☉)',
+ 'Mass Ratio Q (M_child/M_parent)':'Rapport de masse q (compagnon/primaire)',
+ 'Binding Energy (erg)':'Énergie de liaison (erg)',
+ 'Position Angle (deg)':'Angle de position (°)',
+ 'Proper Motion Difference (mas/yr)':'Écart de mouvement propre (mas/an)',
+ 'Proper Motion Difference (N_sigma)':'Écart de mouvement propre (Nσ)',
+ 'Distance Difference (pc)':'Écart de distance (pc)',
+ 'Distance Difference (N_sigma)':'Écart de distance (Nσ)',
+ 'CoMover XYZ Separation (pc)':'Séparation XYZ selon CoMover (pc)',
+ 'CoMover XYZ Separation (N_sigma)':'Séparation XYZ selon CoMover (Nσ)',
+ 'CoMover UVW Separation (km/s)':'Séparation UVW selon CoMover (km/s)',
+ 'CoMover UVW Separation (N_sigma)':'Séparation UVW selon CoMover (Nσ)',
+ 'CoMover Probability (%)':'Probabilité CoMover (%)',
+ 'System Distance (pc)':'Distance du système (pc)',
+ 'Parent Spectral Type':'Type spectral du primaire',
+ 'Companion Spectral Type':'Type spectral du compagnon',
+ 'Parent Mass (M_sun)':'Masse du primaire (M☉)',
+ 'Companion Mass (M_sun)':'Masse du compagnon (M☉)',
+ 'No objects selected.':'Aucun objet sélectionné.',
+ 'No objects highlighted':'Aucun objet en évidence',
+ 'Loading companion data':'Chargement des données sur les compagnons',
+ 'Loading companion overlay data':'Chargement des données complémentaires',
+ 'Could not load companions':'Impossible de charger les compagnons.',
+}
+const discoveryMethods = {
+ 'Astrometry':'astrométrie', 'Disk Kinematics':'cinématique du disque',
+ 'Eclipse Timing Variations':'variations des instants d’éclipse',
+ 'Imaging':'imagerie', 'Microlensing':'microlentille gravitationnelle',
+ 'Orbital Brightness Modulation':'modulation orbitale de luminosité',
+ 'Pulsar Timing':'chronométrie des pulsars',
+ 'Pulsation Timing Variations':'variations des instants de pulsation',
+ 'Radial Velocity':'vitesse radiale', 'Transit':'transit',
+ 'Transit Timing Variations':'variations des instants de transit', 'Unknown':'méthode inconnue'
+}
+const frCount = s=>s.replace(/(\d)[,.\s](?=\d{3}\b)/g,'$1 ')
+function companionText(text){
+ const key=text.replaceAll('<i>M</i><sub>Sun</sub>','M_sun')
+  .replaceAll('<i>N</i><sub>σ</sub>','N_sigma')
+  .replace('mas yr<sup>-1</sup>','mas/yr').replace('km s<sup>-1</sup>','km/s')
+ if(Object.hasOwn(companionAxes,key))return companionAxes[key]
+ if(key.startsWith('Mass Ratio Q ('))return key.includes('<sub>')
+  ? 'Rapport de masse q (<i>M</i><sub>compagnon</sub>/<i>M</i><sub>primaire</sub>)'
+  : companionAxes['Mass Ratio Q (M_child/M_parent)']
+ if(key.includes(' vs ')){
+  const [x,y]=key.replace(/ \((?:cached|MOCAdb|database)\)$/,'').split(' vs ')
+  if(companionAxes[x]&&companionAxes[y])
+   return companionAxes[x]+' × '+companionAxes[y]+(key.endsWith('(cached)')?' (en cache)':'')
+ }
+ const legend=key.match(/^(MOCAdb companions|TESS candidates|Exoplanets)(?:: (.*?))? \(([\d,.\s]+)\)$/)
+ if(legend){
+  const [,kind,description='',count]=legend
+  const method=description.replace(/ (age unknown|host ages)$/,'')
+  let label=kind==='Exoplanets'?'Exoplanètes · '+(discoveryMethods[method]||method)
+   :kind==='TESS candidates'?'Candidates TESS':'Compagnons de MOCAdb'
+  if(description.endsWith('age unknown'))label+=' · âge inconnu'
+  if(description.endsWith('parent ages'))label+=' · âge des primaires'
+  if(description.endsWith('host ages'))label+=' · âge des étoiles hôtes'
+  return label+' ('+frCount(count)+')'
+ }
+ if(/^[\d,.\s]+ companions\b/.test(key)){
+  return frCount(key).replace('companions loaded; loading overlay data','compagnons chargés · chargement des données complémentaires')
+   .replace(' plotted; ', ' sur le graphique · Après filtrage, ')
+   .replace(/([\d ]+) of ([\d ]+) (companions|exoplanets|TESS candidates) filtered/g,'$1 $3 sur $2')
+   .replace(/; /g,' · ')
+   .replace(/ companions/g,' compagnons').replace(/ exoplanets/g,' exoplanètes')
+   .replace(/ TESS candidates/g,' candidates TESS').replace(' highlighted',' en évidence')
+   .replace(/ loaded$/,' dans l’échantillon')
+ }
+}
+
 window.MocaTranslate=s=>{
  const norm=s.replace(/\s+/g,' ').trim()
+ if(document.documentElement.dataset.tool==='companion-explorer'){
+  const label=companionText(norm)
+  if(label)return label
+ }
  const hit=map[norm.toLowerCase()]||tr(norm)
  if(hit!==norm)return hit
  return norm
