@@ -2,6 +2,10 @@
 import base64
 import csv
 import io
+import os
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from contextlib import nullcontext
 from secrets import token_hex
 from unittest import TestCase
@@ -60,6 +64,25 @@ class StudioTests(TestCase):
                             )
                             for private in team_access.PRIVATE_MENU:
                                 self.assertNotIn(private, doc)
+
+    def test_static_release_updates_immutable_urls_in_a_warm_worker(self):
+        with TemporaryDirectory() as folder, patch.object(studio, "STATIC", Path(folder)):
+            html = Path(folder) / "spectra.html"
+            script = Path(folder) / "spectra.js"
+            template = '<head></head><body><script src="static/spectra.js?v=old"></script></body>'
+            html.write_text(template)
+            script.write_text("first")
+            first = self.client.get("/spectra").text
+            self.assertIn("/static/spectra.js?v=" + sha256(b"first").hexdigest()[:12], first)
+            stamp = script.stat().st_mtime + 5
+            script.write_text("second")
+            os.utime(script, (stamp, stamp))
+            second = self.client.get("/spectra").text
+            self.assertIn("/static/spectra.js?v=" + sha256(b"second").hexdigest()[:12], second)
+            self.assertNotIn(sha256(b"first").hexdigest()[:12], second)
+            html.write_text(template.replace("<body>", "<body>New controls"))
+            os.utime(html, (stamp, stamp))
+            self.assertIn("New controls", self.client.get("/spectra").text)
 
     def test_connection_parameters_are_never_forwarded(self):
         for key in ("", "banyan-sigma", "spherex-review", "xyz2"):

@@ -178,28 +178,31 @@ def serve(folder, filename):
 
 
 @lru_cache(maxsize=32)
-def native_markup(slug):
-    doc = (STATIC / (native_files[slug] + ".html")).read_text()
+def _native_source(path, stamp):
+    doc = path.read_text()
     head = doc.partition("</head>")[0].partition("<head>")[-1]
     head = re.sub(r"<(?:meta|title)[^>]*>(?:[^<]*</title>)?", "", head)
     match = re.search(r"<body([^>]*)>(.*)</body>", doc, re.S)
     classes = re.search(r'class="([^"]+)"', match[1])
-    body = match[2]
+    return head, match[2], classes[1] if classes else ""
+
+
+def native_markup(slug):
+    # Passenger workers outlive static releases. Cache the parsed document,
+    # but resolve immutable script and CSS URLs against the current files.
+    source = STATIC / (native_files[slug] + ".html")
+    head, body, classes = _native_source(source, source.stat().st_mtime_ns)
 
     def tag(m):
         path = m[1]
         if path == "plotly.min.js":
             return '"/plotly.min.js?v=studio-1"'
         filename = STATIC / path[7:]
-        if not filename.is_file():
+        try:
+            stamp = filename.stat().st_mtime_ns
+        except FileNotFoundError:
             return m[0]
-        return (
-            '"/'
-            + path
-            + "?v="
-            + fingerprint(filename, filename.stat().st_mtime_ns)
-            + '"'
-        )
+        return '"/' + path + "?v=" + fingerprint(filename, stamp) + '"'
 
     def revise(text):
         return (
@@ -210,7 +213,7 @@ def native_markup(slug):
             .replace("+/-", "±")
         )
 
-    return Markup(revise(head)), Markup(revise(body)), classes[1] if classes else ""
+    return Markup(revise(head)), Markup(revise(body)), classes
 
 
 def install(app):
