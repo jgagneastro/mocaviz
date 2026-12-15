@@ -1,3 +1,4 @@
+import re
 import unittest
 from pathlib import Path
 
@@ -31,7 +32,9 @@ class SpectraSpectralTypingLinkTests(unittest.TestCase):
     def test_spectra_page_cache_busts_spectral_typing_link(self):
         html = (STATIC_DIR / "spectra.html").read_text(encoding="utf-8")
 
-        self.assertIn("spectral-typing-link-20260728a", html)
+        version = re.search(r'src="static/spectra\.js\?v=[^"]*?(20\d{6})[^"]*"', html)
+        self.assertIsNotNone(version)
+        self.assertGreaterEqual(int(version[1]), 20260728)
 
 
 if __name__ == "__main__":

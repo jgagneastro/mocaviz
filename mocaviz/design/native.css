@@ -96,3 +96,21 @@ body.mv .app-shell{min-height:0;height:auto;background:var(--mv-bg);padding:0 22
 .mv .app-shell .bsig-actions #bsig-full-csv{color:white;background:var(--teal)}
 .mv .banyan-sigma-visual-area .bsig-table-grid{min-width:0}
 @media(max-width:720px){.mv #bsig-prob-plot{padding:8px}.mv .bsig-actions button{white-space:normal;max-width:100%}.mv .bsig-actions{margin:0}}
+
+/* Keep the message beside a partial comparison, or replace the empty plot. */
+#spe-availability {color:var(--ink);font-size:14px;line-height:1.55;overflow-wrap:anywhere;padding:12px 0}
+#spe-availability strong {font-size:16px;letter-spacing:-.02em}
+#spe-availability p {color:var(--sub);margin:6px 0 16px;max-width:50ch}
+#spe-availability a,#spe-availability button {
+  display:inline-flex;align-items:center;min-height:39px;padding:8px 14px;
+  margin:2px 8px 2px 0;border-radius:9px;background:var(--teal);color:white;
+  font:600 13px/1.4 var(--font);text-decoration:none;cursor:pointer;
+}
+#spe-availability a:hover {text-decoration:underline}
+#spe-availability a + button {background:var(--light);color:var(--ink);border:1px solid var(--line)}
+.spe-no-data .spectra-plot-frame {position:relative;display:grid;place-items:center;min-height:320px}
+.spe-no-data #spe-availability {text-align:center;padding:26px}
+.spe-no-data #spe-availability strong {font-size:clamp(18px,2vw,24px)}
+.spe-no-data #spe-availability p {margin:10px auto 18px}
+.spe-no-data #spe-plot {position:absolute;inset:0;visibility:hidden}
+.spe-no-data :is(.spectra-toolbar,.spectra-table-area) {display:none!important}

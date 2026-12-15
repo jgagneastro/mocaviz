@@ -1,3 +1,4 @@
+import re
 import unittest
 from pathlib import Path
 
@@ -39,7 +40,9 @@ class SpectraViewportTests(unittest.TestCase):
     def test_spectra_page_cache_busts_the_viewport_fix(self):
         html = (STATIC_DIR / "spectra.html").read_text(encoding="utf-8")
 
-        self.assertIn("preserve-zoom-20260723c", html)
+        version = re.search(r'src="static/spectra\.js\?v=[^"]*?(20\d{6})[^"]*"', html)
+        self.assertIsNotNone(version)
+        self.assertGreaterEqual(int(version[1]), 20260723)
 
 
 if __name__ == "__main__":

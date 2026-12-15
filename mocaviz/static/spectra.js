@@ -51,7 +51,6 @@ async function initSpectraExplorer() {
   updateSpectraManagementVisibility();
   bindSpectraControls();
   renderSelectedSpectra();
-  await loadSelectedSpectrumLabels();
   await loadSpectra();
 }
 
@@ -93,6 +92,7 @@ function collectSpectraElements() {
     "spe-ignore-summary",
     "spe-ignore-selected",
     "spe-ignore-status",
+    "spe-visual-area",
     "spe-plot",
     "spe-plot-loader",
     "spe-summary",
@@ -177,12 +177,8 @@ function bindSpectraControls() {
   speEl["spe-load"].addEventListener("click", loadSpectra);
   speEl["spe-clear-selected"].addEventListener("click", () => {
     speState.selected = [];
-    speState.payload = null;
-    speState.processed = [];
     renderSelectedSpectra();
-    renderEmptySpectra("Select one or more spectra");
-    updateSpectraIgnoreControls();
-    updateSpectraUrl();
+    loadSpectra();
     speEl["spe-search"].focus();
   });
   speEl["spe-smooth-pixels"].addEventListener("input", () => {
@@ -272,22 +268,6 @@ function bindSpectraControls() {
   }, 150));
 }
 
-async function loadSelectedSpectrumLabels() {
-  if (!speState.selected.length) return;
-  const params = apiParams();
-  params.set("specids", speState.selected.map((item) => item.specid).join(","));
-  const payload = await fetchJsonUrl(speAppUrl(`api/spectra/search?${params.toString()}`));
-  if (!payload.ok) return;
-  const metadata = new Map((payload.options || []).map((item) => [Number(item.value), spectraMetadataFromOption(item)]));
-  speState.selected = speState.selected.map((item) => {
-    const nextMetadata = metadata.get(item.specid);
-    return nextMetadata
-      ? { ...item, label: nextMetadata.label || item.label, metadata: { ...(item.metadata || {}), ...nextMetadata } }
-      : item;
-  });
-  renderSelectedSpectra();
-}
-
 async function searchSpectraExplorer(query) {
   if (!query) {
     speEl["spe-results"].hidden = true;
@@ -374,9 +354,7 @@ function renderSelectedSpectra() {
       const specid = Number(button.dataset.specid);
       speState.selected = speState.selected.filter((item) => item.specid !== specid);
       renderSelectedSpectra();
-      updateSpectraUrl();
-      if (speState.selected.length) await loadSpectra();
-      else renderEmptySpectra("Select one or more spectra");
+      await loadSpectra();
     });
   });
 }
@@ -543,14 +521,129 @@ function selectedSpectrumMetadata(item) {
   };
 }
 
+// Ask the report site for missing IDs only. Its HTTP-only session stays there.
+async function resolveReportSpectra(payload, params, token) {
+  const spectra = [];
+  const missing = [];
+  let signedOut = false;
+  let reportLoaded = false;
+  for (let spectrum of payload.spectra || []) {
+    const id = Number(spectrum.moca_specid);
+    let reason = "unavailable";
+    if (!spectrum.rows?.length && !spectrum.metadata?.moca_oid && Number.isSafeInteger(id)
+        && id > 0 && location.origin === "https://dataviz.mocadb.ca" && payload.source === "MOCAdb") {
+      if (signedOut) reason = "sign-in";
+      else {
+        const url = new URL("/api/reports/spectra/" + id, "https://mocadb.ca");
+        url.searchParams.set("hide_ignored", params.get("hide_ignored"));
+        url.searchParams.set("bins", String(payload.meta?.bins_per_micron || 0));
+        try {
+          const response = await fetch(url, {
+            credentials: "include", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer",
+          });
+          const report = response.ok ? await response.json() : null;
+          if (token !== speState.loadToken) return;
+          if (report?.access === "report" && Number(report.spectrum?.moca_specid) === id) {
+            spectrum = report.spectrum;
+            reportLoaded = true;
+          } else if (report?.access === "sign-in") {
+            signedOut = true;
+            reason = "sign-in";
+          } else if (report?.access !== "unavailable") reason = "error";
+        } catch {
+          reason = "error";
+        }
+      }
+    }
+    if (spectrum.rows?.length) spectra.push(spectrum);
+    else {
+      if (spectrum.metadata?.moca_oid && params.get("hide_ignored") === "1") reason = "filter";
+      missing.push({id, reason});
+    }
+  }
+  return {
+    ...payload, spectra, missing,
+    cache: reportLoaded ? {hit: false} : payload.cache,
+    meta: {...payload.meta, specid_count: spectra.length,
+      row_count: spectra.reduce((sum, item) => sum + item.rows.length, 0)},
+  };
+}
+
+function renderSpectrumNotice() {
+  const plot = speEl["spe-plot"];
+  const missing = speState.payload?.missing || [];
+  const empty = missing.length > 0 && !speState.payload.spectra.length;
+  document.getElementById("spe-availability")?.remove();
+  speEl["spe-visual-area"].classList.toggle("spe-no-data", empty);
+  plot.setAttribute("aria-hidden", String(empty));
+  if (!missing.length) return;
+  const fr = document.documentElement.lang === "fr";
+  const t = (en, french) => fr ? french : en;
+  const notice = document.createElement("div");
+  notice.id = "spe-availability";
+  notice.setAttribute("role", "status");
+  const title = document.createElement("strong");
+  const detail = document.createElement("p");
+  const ids = missing.map(item => item.id).join(", ");
+  title.textContent = missing.length === 1
+    ? t("Spectrum " + ids + " unavailable", "Spectre " + ids + " indisponible")
+    : t("Unavailable spectra · ", "Spectres indisponibles · ") + ids;
+  notice.append(title, detail);
+  const action = (text, handler) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    button.addEventListener("click", handler);
+    notice.append(button);
+  };
+  if (missing.some(item => item.reason === "sign-in")) {
+    detail.textContent = t(
+      "The public catalogue has no samples for this selection. Sign in to MOCAdb to check your access, then return to this tab.",
+      "Le catalogue public ne contient aucune mesure pour cette sélection. Connectez-vous à MOCAdb pour vérifier votre accès, puis revenez à cet onglet."
+    );
+    const login = document.createElement("a");
+    login.href = "https://mocadb.ca/" + (fr ? "fr" : "en") + "/login";
+    login.target = "_blank";
+    login.rel = "noopener noreferrer";
+    login.textContent = t("Sign in to MOCAdb", "Se connecter à MOCAdb");
+    login.addEventListener("click", () => {
+      window.addEventListener("focus", () => {
+        if (notice.isConnected) loadSpectra();
+      }, {once: true});
+    });
+    notice.append(login);
+  } else if (missing.some(item => item.reason === "error")) {
+    detail.textContent = t("Could not check access with MOCAdb. Please try again.",
+      "Impossible de vérifier votre accès auprès de MOCAdb. Veuillez réessayer.");
+  } else if (missing.every(item => item.reason === "filter")) {
+    detail.textContent = t("No samples remain with ignored points hidden.",
+      "Aucune mesure ne reste lorsque les points ignorés sont masqués.");
+    action(t("Show ignored points", "Afficher les points ignorés"), () => {
+      speEl["spe-hide-ignored"].checked = false;
+      loadSpectra();
+    });
+  } else {
+    detail.textContent = t("Check the spectrum ID or select another spectrum.",
+      "Vérifiez l’identifiant du spectre ou sélectionnez un autre spectre.");
+  }
+  if (missing.some(item => ["sign-in", "error"].includes(item.reason))) {
+    action(t("Retry", "Réessayer"), () => loadSpectra());
+  }
+  if (empty) plot.after(notice);
+  else speEl["spe-summary"].before(notice);
+}
+
+
 async function loadSpectra(options = {}) {
   const preservedViewport = options?.preserveViewport ? spectraCurrentViewport() : null;
   updateSpectraUrl();
+  const token = ++speState.loadToken;
   if (!speState.selected.length) {
+    speState.payload = null;
+    renderSpectrumNotice();
     renderEmptySpectra("Select one or more spectra");
     return;
   }
-  const token = ++speState.loadToken;
   setSpectraLoading(true);
   setSpectraStatus("Loading spectra", "loading");
   const params = apiParams();
@@ -563,14 +656,19 @@ async function loadSpectra(options = {}) {
   } else {
     params.set("bins", String(speDefaultBinsPerMicron));
   }
-  const payload = await fetchJsonUrl(speAppUrl(`api/spectra/load?${params.toString()}`));
-  if (token !== speState.loadToken) return;
-  if (!payload.ok) {
-    setSpectraStatus(payload.error || "Could not load spectra", "error");
-    renderEmptySpectra(payload.error || "Could not load spectra");
-    return;
+  let payload;
+  try {
+    const result = await fetchJsonUrl(speAppUrl("api/spectra/load?" + params.toString()));
+    if (token !== speState.loadToken) return;
+    if (!result.ok) throw new Error("Load failed");
+    payload = await resolveReportSpectra(result, params, token);
+  } catch {
+    if (token !== speState.loadToken) return;
+    payload = {spectra: [], missing: speState.selected.map(item => ({id: item.specid, reason: "error"}))};
   }
+  if (token !== speState.loadToken) return;
   speState.payload = payload;
+  renderSpectrumNotice();
   speState.selectedPoints = [];
   speState.ignoreSpecids = new Set();
   speState.ignoreSelectionInitialized = false;
@@ -582,7 +680,7 @@ async function loadSpectra(options = {}) {
     const nextMetadata = metadata.get(item.specid);
     return nextMetadata
       ? { ...item, label: nextMetadata.label || item.label, metadata: { ...(item.metadata || {}), ...nextMetadata } }
-      : item;
+      : {specid: item.specid, label: "specid" + item.specid};
   });
   renderSelectedSpectra();
   renderDownloadLinks();
@@ -593,7 +691,9 @@ async function loadSpectra(options = {}) {
 
 function renderSpectra(options = {}) {
   if (!speState.payload || !(speState.payload.spectra || []).length) {
-    renderEmptySpectra("No spectra loaded");
+    renderEmptySpectra(speState.payload?.missing?.length
+      ? (document.documentElement.lang === "fr" ? "Aucune mesure accessible" : "No samples available")
+      : "No spectra loaded");
     return;
   }
   const preservedViewport = options.viewport || (
@@ -700,7 +800,10 @@ function renderSpectra(options = {}) {
   const spectraCountText = pluralize(processed.length, "spectrum", "spectra");
   const rowCountText = pluralize(rowCount, "spectral row", "spectral rows");
   setSpectraStatus(`${spectraCountText} loaded${cacheText}`, "");
-  speEl["spe-summary"].textContent = `${spectraCountText} loaded, ${rowCountText}`;
+  speEl["spe-summary"].textContent = document.documentElement.lang === "fr"
+    ? (processed.length === 1 ? "1 spectre chargé" : processed.length + " spectres chargés")
+      + ", " + rowCount.toLocaleString("fr") + (rowCount === 1 ? " mesure spectrale" : " mesures spectrales")
+    : `${spectraCountText} loaded, ${rowCountText}`;
   const displayBinsText = displayResolutionDecreased
     ? ` Display resolving power is decreased to ${spectraDisplayBinsPerMicron().toLocaleString()} bins/μm${speEl["spe-xlog"].checked || speEl["spe-ylog"].checked ? " with log-space averaging for log axes" : ""}.`
     : "";
@@ -1936,6 +2039,10 @@ function setSpectraIgnoreStatus(text, mode = "") {
 }
 
 function renderEmptySpectra(message) {
+  speState.processed = [];
+  speState.selectedPoints = [];
+  speEl["spe-download-links"].replaceChildren();
+  speEl["spe-hint"].textContent = "";
   const layout = {
     paper_bgcolor: "#eeeeef",
     plot_bgcolor: "#ffffff",
@@ -1952,7 +2059,10 @@ function renderEmptySpectra(message) {
     }],
   };
   ++speState.renderToken;
-  Plotly.react(speEl["spe-plot"], [], layout, plotConfig("mocadb_spectral_explorer_empty"));
+  const plot = speEl["spe-plot"];
+  if (plot.data?.length || !speState.payload?.missing?.length) {
+    Plotly.react(plot, [], layout, plotConfig("mocadb_spectral_explorer_empty"));
+  }
   speEl["spe-summary"].textContent = message;
   speEl["spe-table"].innerHTML = "";
   setSpectraExportDisabled(true);
