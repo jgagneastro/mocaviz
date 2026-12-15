@@ -22,6 +22,7 @@ const speState = {
   ignoreSpecids: new Set(),
   ignoreSelectionInitialized: false,
   dragSpecid: null,
+  pendingZoom: null,
   logTickRefreshTimer: null,
   refreshingLogTicks: false,
   renderToken: 0,
@@ -70,6 +71,7 @@ function collectSpectraElements() {
     "spe-hide-ignored",
     "spe-xlog",
     "spe-ylog",
+    "spe-full-y",
     "spe-fnu",
     "spe-showfeatures",
     "spe-showoh",
@@ -126,6 +128,7 @@ function readSpectraUrlState() {
     : !asFalse(params.get("hide_ignored") || params.get("hide_ignored_points"));
   speEl["spe-xlog"].checked = asBool(params.get("xlog"));
   speEl["spe-ylog"].checked = asBool(params.get("ylog"));
+  speEl["spe-full-y"].checked = asBool(params.get("full_y"));
   speEl["spe-fnu"].checked = asBool(params.get("fnu_jy") || params.get("fnu"));
   const smoothingValue = typeof speSpectralSmoothing.normalizedSmoothingWindow === "function"
     ? speSpectralSmoothing.normalizedSmoothingWindow(params.get("smooth_pixels") || params.get("smoothing_pixels") || params.get("smooth") || 1)
@@ -186,12 +189,12 @@ function bindSpectraControls() {
     renderSpectra({ preserveViewport: true, preserveYAxis: false });
     updateSpectraUrl();
   });
-  for (const id of ["spe-hover", "spe-error-shade", "spe-snr", "spe-xlog", "spe-ylog", "spe-fnu", "spe-showfeatures", "spe-showoh", "spe-showhydrogen", "spe-disable-lowres", "spe-decrease-resolution", "spe-normalize"]) {
+  for (const id of ["spe-hover", "spe-error-shade", "spe-snr", "spe-xlog", "spe-ylog", "spe-full-y", "spe-fnu", "spe-showfeatures", "spe-showoh", "spe-showhydrogen", "spe-disable-lowres", "spe-decrease-resolution", "spe-normalize"]) {
     speEl[id].addEventListener("change", () => {
       if (id === "spe-decrease-resolution") updateSpectraDisplayResolutionControls();
       renderSpectra({
         preserveViewport: true,
-        preserveYAxis: !["spe-snr", "spe-fnu", "spe-normalize"].includes(id),
+        preserveYAxis: !["spe-snr", "spe-fnu", "spe-normalize", "spe-full-y"].includes(id),
       });
       updateSpectraUrl();
     });
@@ -783,17 +786,20 @@ function renderSpectra(options = {}) {
     if (hasIgnoredPoints) traces.push(ignoredPointsTrace(spectrum, color));
   });
 
-  const layout = spectraLayout(processed, preservedViewport);
+  if (preservedViewport) {
+    const hidden = new Set((speEl["spe-plot"]._fullData || [])
+      .filter((trace) => trace.visible === "legendonly")
+      .map((trace) => trace.legendgroup));
+    for (const trace of traces) {
+      if (hidden.has(trace.legendgroup)) trace.visible = "legendonly";
+    }
+  }
+  const layout = spectraLayout(traces, preservedViewport);
   const renderToken = ++speState.renderToken;
   const renderPromise = Plotly.react(speEl["spe-plot"], traces, layout, plotConfig("mocadb_spectral_explorer"));
   restoreSpectraViewportAfterRender(renderPromise, preservedViewport, renderToken);
   bindSpectraPlotEvents();
-  window.mocaSpectralViewport.bind(speEl["spe-plot"], Plotly, {
-    rangeForValues: (values, log) => {
-      const range = numericAxisRange(values, { log, padFraction: 0.08 });
-      return range && (log ? range.map(Math.log10) : range);
-    },
-  });
+  window.mocaSpectralViewport.bind(speEl["spe-plot"], Plotly, spectraFitOptions());
   setSpectraExportDisabled(processed.every((spectrum) => !displayedSpectrumPoints(spectrum).length));
   const rowCount = processed.reduce((sum, spectrum) => sum + spectrum.rawRows.length, 0);
   const cacheText = speState.payload.cache?.hit ? " from cache" : "";
@@ -839,6 +845,60 @@ function bindSpectraPlotEvents() {
     updateSpectraIgnoreControls();
   });
   speEl["spe-plot"].on("plotly_relayout", scheduleSpectraLogTickRefresh);
+  speEl["spe-plot"].on("plotly_restyle", ([change]) => {
+    if (change?.visible !== undefined) refreshSpectraWavelengthBounds();
+  });
+  speEl["spe-plot"].addEventListener("wheel", zoomOutSpectra, { capture: true, passive: false });
+}
+
+function atFullWavelengthRange(axis, range = axis?.range) {
+  return Boolean(range) && range[0] <= axis.minallowed && range[1] >= axis.maxallowed;
+}
+
+function refreshSpectraWavelengthBounds() {
+  const plot = speEl["spe-plot"];
+  const axis = plot._fullLayout.xaxis;
+  const limits = window.mocaSpectralViewport.wavelengthRange(plot._fullData);
+  const bounds = spectraAxisLayoutRange(limits, axis.type === "log");
+  if (!bounds || (axis.minallowed === bounds[0] && axis.maxallowed === bounds[1])) return;
+  const low = Math.max(bounds[0], axis.range[0]);
+  const high = Math.min(bounds[1], axis.range[1]);
+  return Plotly.relayout(plot, {
+    "xaxis.minallowed": bounds[0],
+    "xaxis.maxallowed": bounds[1],
+    "xaxis.range": atFullWavelengthRange(axis) || low >= high ? bounds : [low, high],
+  });
+}
+
+function zoomOutSpectra(event) {
+  if (event.deltaY <= 0 || !event.target.closest?.(".nsewdrag")) return;
+  const plot = speEl["spe-plot"];
+  const axis = plot._fullLayout?.xaxis;
+  if (!finite(axis?.minallowed) || !finite(axis?.maxallowed)) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const range = speState.pendingZoom || axis.range;
+  if (atFullWavelengthRange(axis, range)) return;
+  const rect = event.target.getBoundingClientRect();
+  const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+  // Match Plotly's wheel sensitivity for zooming in.
+  const delta = event.deltaY * (event.deltaMode === 0 ? 1 : 16);
+  const factor = Math.exp(Math.min(delta, 20) / 200);
+  if (!speState.pendingZoom) {
+    requestAnimationFrame(() => {
+      const next = speState.pendingZoom;
+      speState.pendingZoom = null;
+      if (plot._fullLayout?.xaxis !== axis) return;
+      // Redraw both axes together during a wheel gesture.
+      const y = window.mocaSpectralViewport.visibleYRange(
+        plot._fullData, { type: axis.type, range: next }, plot._fullLayout.yaxis, spectraFitOptions()
+      );
+      Plotly.relayout(plot, { "xaxis.range": next, ...(y ? { "yaxis.range": y } : {}) });
+    });
+  }
+  speState.pendingZoom = window.mocaSpectralViewport.expandWavelengthRange(
+    range, [axis.minallowed, axis.maxallowed], fraction, factor
+  );
 }
 
 function scheduleSpectraLogTickRefresh(event = {}) {
@@ -1354,16 +1414,19 @@ function colorWithAlpha(color, alpha) {
   return `rgba(55, 126, 184, ${clampedAlpha})`;
 }
 
-function spectraLayout(processed, viewport = null) {
+function spectraFitOptions() {
+  return { robust: !speEl["spe-full-y"].checked };
+}
+
+function spectraLayout(traces, viewport = null) {
   const xlog = speEl["spe-xlog"].checked;
   const ylog = speEl["spe-ylog"].checked;
   const shapes = [];
   const annotations = [];
-  const allX = processed.flatMap((spectrum) => displayedSpectrumPoints(spectrum).map((point) => point.lam));
-  const autoXRange = numericAxisRange(allX, { log: xlog, fallback: xlog ? [0.7, 30] : [0.7, 2.6] });
+  const autoXRange = window.mocaSpectralViewport.wavelengthRange(traces) || (xlog ? [0.7, 30] : [0.7, 2.6]);
+  const bounds = spectraAxisLayoutRange(autoXRange, xlog);
+  if (viewport?.fullX) viewport.x = autoXRange;
   const xRange = spectraDisplayXRange(autoXRange) || autoXRange;
-  const allY = spectraYAxisValues(processed, ylog, { xRange });
-  const yRange = numericAxisRange(allY, { log: ylog, fallback: null, padFraction: 0.08 });
   const xmin = xRange ? xRange[0] : NaN;
   const xmax = xRange ? xRange[1] : NaN;
   if (speEl["spe-showfeatures"].checked && finite(xmin) && finite(xmax)) {
@@ -1414,6 +1477,8 @@ function spectraLayout(processed, viewport = null) {
   const xaxis = {
     title: { text: "Wavelength (μm)", font: { size: 24 }, standoff: 22 },
     type: xlog ? "log" : "linear",
+    minallowed: bounds[0],
+    maxallowed: bounds[1],
     showgrid: true,
     gridcolor: "#e2e2e2",
     zeroline: false,
@@ -1422,7 +1487,7 @@ function spectraLayout(processed, viewport = null) {
     ...spectraBoxAxisStyle(),
   };
   if (xRange) {
-    xaxis.range = xlog ? xRange.map((value) => Math.log10(value)) : xRange;
+    xaxis.range = spectraAxisLayoutRange(xRange, xlog);
     if (xlog) {
       const ticks = plainLogTicks(xRange[0], xRange[1]);
       xaxis.tickmode = "array";
@@ -1441,16 +1506,17 @@ function spectraLayout(processed, viewport = null) {
     automargin: true,
     ...spectraBoxAxisStyle(),
   };
+  applySpectraViewportToAxis(xaxis, viewport?.x);
+  const yRange = window.mocaSpectralViewport.visibleYRange(traces, xaxis, yaxis, spectraFitOptions());
   if (yRange) {
-    yaxis.range = ylog ? yRange.map((value) => Math.log10(value)) : yRange;
+    yaxis.range = yRange;
     if (ylog) {
-      const ticks = plainLogTicks(yRange[0], yRange[1], { majorLabelsOnly: true });
+      const ticks = plainLogTicks(10 ** yRange[0], 10 ** yRange[1], { majorLabelsOnly: true });
       yaxis.tickmode = "array";
       yaxis.tickvals = ticks.values;
       yaxis.ticktext = ticks.text;
     }
   }
-  applySpectraViewportToAxis(xaxis, viewport?.x);
   applySpectraViewportToAxis(yaxis, viewport?.y, { majorLabelsOnly: true });
   return {
     uirevision: spectraPlotUiRevision(),
@@ -1480,6 +1546,7 @@ function spectraCurrentViewport() {
   if (!fullLayout) return null;
   return {
     x: spectraAxisDataRange(fullLayout.xaxis),
+    fullX: atFullWavelengthRange(fullLayout.xaxis),
     y: spectraAxisDataRange(fullLayout.yaxis),
   };
 }
@@ -1543,7 +1610,8 @@ function spectraAxisLayoutRange(dataRange, log) {
   if (!range.every(finite) || range[0] === range[1]) return null;
   if (!log) return range;
   if (!range.every((value) => value > 0)) return null;
-  return range.map((value) => Math.log10(value));
+  // Match Plotly's d2l transform exactly so neither endpoint falls one bit outside.
+  return range.map((value) => Math.log(value) / Math.LN10);
 }
 
 function spectraPlotUiRevision() {
@@ -1556,30 +1624,6 @@ function spectraPlotUiRevision() {
     .map((value) => value === null ? "auto" : String(value))
     .join(":");
   return `spectra:${specids || "none"}:xrange:${explicitXRange}`;
-}
-
-function spectraYAxisValues(processed, ylog, options = {}) {
-  const xRange = Array.isArray(options.xRange) ? options.xRange : null;
-  const values = processed.flatMap((spectrum) => (
-    displayedSpectrumPoints(spectrum)
-      .filter((point) => spectralPointInXRange(point, xRange))
-      .map((point) => point.y)
-  ));
-  if (!speEl["spe-error-shade"].checked || speEl["spe-snr"].checked) return values;
-  for (const spectrum of processed) {
-    const points = spectrum.points.filter((point) => spectralPointInXRange(point, xRange));
-    for (const segment of errorShadeSegments(points, ylog)) {
-      values.push(...segment.y);
-    }
-  }
-  return values;
-}
-
-function spectralPointInXRange(point, xRange) {
-  if (!xRange) return true;
-  const lam = Number(point?.lam);
-  if (!finite(lam)) return false;
-  return lam >= xRange[0] && lam <= xRange[1];
 }
 
 function featureAnnotationX(range, xlog) {
@@ -2187,6 +2231,7 @@ function updateSpectraUrl() {
   params.delete("show_ignored");
   setBoolParam(params, "xlog", speEl["spe-xlog"].checked);
   setBoolParam(params, "ylog", speEl["spe-ylog"].checked);
+  setBoolParam(params, "full_y", speEl["spe-full-y"].checked);
   params.delete("xrange");
   params.delete("x_range");
   params.delete("wavelength_range");
@@ -2426,6 +2471,10 @@ function spectraDisplayXRange(autoRange = null) {
   let upper = max ?? (Array.isArray(autoRange) ? Number(autoRange[1]) : null);
   if (!finite(lower) || !finite(upper) || lower <= 0 || upper <= 0 || lower === upper) return null;
   if (lower > upper && min !== null && max !== null) [lower, upper] = [upper, lower];
+  if (autoRange) {
+    lower = Math.max(lower, autoRange[0]);
+    upper = Math.min(upper, autoRange[1]);
+  }
   return lower < upper ? [lower, upper] : null;
 }
 
@@ -2443,35 +2492,6 @@ function formatXRangeControlNumber(value) {
 function formatXRangeUrlNumber(value) {
   if (!finite(value) || Number(value) <= 0) return "";
   return Number(value).toPrecision(10).replace(/\.?0+$/, "");
-}
-
-function numericAxisRange(values, options = {}) {
-  const log = Boolean(options.log);
-  const padFraction = options.padFraction ?? 0.035;
-  const fallback = options.fallback || null;
-  const clean = values.map(Number).filter((value) => finite(value) && (!log || value > 0)).sort((a, b) => a - b);
-  if (!clean.length) return fallback;
-  const lo = clean.length >= 20 ? quantile(clean, 0.002) : clean[0];
-  const hi = clean.length >= 20 ? quantile(clean, 0.998) : clean[clean.length - 1];
-  if (!finite(lo) || !finite(hi) || hi <= lo) return fallback;
-  if (log) {
-    const logLo = Math.log10(lo);
-    const logHi = Math.log10(hi);
-    const pad = Math.max(0.015, (logHi - logLo) * padFraction);
-    return [10 ** (logLo - pad), 10 ** (logHi + pad)];
-  }
-  const pad = Math.max((hi - lo) * padFraction, Math.abs(hi || lo || 1) * 1e-6);
-  return [lo - pad, hi + pad];
-}
-
-function quantile(sortedValues, q) {
-  if (!sortedValues.length) return NaN;
-  const index = Math.min(Math.max(q, 0), 1) * (sortedValues.length - 1);
-  const lower = Math.floor(index);
-  const upper = Math.ceil(index);
-  if (lower === upper) return sortedValues[lower];
-  const frac = index - lower;
-  return sortedValues[lower] * (1 - frac) + sortedValues[upper] * frac;
 }
 
 function plainLogTicks(xmin, xmax, options = {}) {

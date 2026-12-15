@@ -9,20 +9,94 @@
   const finite = value => value !== null && value !== '' && Number.isFinite(Number(value));
   const bindings = new WeakMap();
 
+  function visibleTrace(trace) {
+    return trace.visible !== false && trace.visible !== 'legendonly' && trace.opacity !== 0
+      && !(trace.mode === 'markers' && trace.marker?.opacity === 0)
+      && (!trace.xaxis || trace.xaxis === 'x') && (!trace.yaxis || trace.yaxis === 'y');
+  }
+
+  // Never trim or pad wavelengths. A real gap between orders stays in the trace.
+  function wavelengthRange(traces) {
+    let low = Infinity;
+    let high = -Infinity;
+    for (const trace of traces) {
+      if (!visibleTrace(trace)) continue;
+      const n = Math.min(trace.x?.length || 0, trace.y?.length || 0);
+      for (let i = 0; i < n; i++) {
+        const x = Number(trace.x[i]);
+        if (!(x > 0) || !Number.isFinite(x) || !finite(trace.y[i])) continue;
+        low = Math.min(low, x);
+        high = Math.max(high, x);
+      }
+    }
+    if (low > high) return null;
+    // Plotly needs two distinct bounds even for a single measurement.
+    return low === high ? [low * (1 - 1e-6), high * (1 + 1e-6)] : [low, high];
+  }
+
+  // Work in axis coordinates for both linear and log wavelengths. When one
+  // edge hits the data limit, spend the rest of the zoom on the other edge.
+  function expandWavelengthRange(range, bounds, fraction, factor) {
+    const [min, max] = bounds;
+    const width = (range[1] - range[0]) * factor;
+    if (width >= max - min) return [min, max];
+    const left = range[0] - (width - (range[1] - range[0])) * fraction;
+    if (left <= min) return [min, min + width];
+    if (left + width >= max) return [max - width, max];
+    return [left, left + width];
+  }
+
+  function fluxRange(values, log, options) {
+    const custom = options.rangeForValues?.(values, log);
+    if (custom) return custom;
+    let min = Infinity;
+    let max = -Infinity;
+    for (let i = 0; i < values.length; i++) {
+      const scaled = log ? Math.log10(values[i]) : values[i];
+      values[i] = scaled;
+      min = Math.min(min, scaled);
+      max = Math.max(max, scaled);
+    }
+    // Noisy intervals can occupy many pixels. Limit only extreme tails,
+    // in displayed units, and retain the extrema of small zoom windows.
+    if (options.robust && values.length >= 20) {
+      values.sort((a, b) => a - b);
+      const trim = Math.floor(values.length * 0.05);
+      const lo = values[trim];
+      const hi = values[values.length - 1 - trim];
+      const width = hi - lo;
+      if (min < lo - 1.5 * width) min = lo - 0.12 * width;
+      if (max > hi + 1.5 * width) max = hi + 0.12 * width;
+    }
+    const fraction = options.padFraction ?? 0.08;
+    const pad = log
+      ? Math.max(0.015, (max - min) * fraction)
+      : Math.max((max - min) * fraction, Math.abs(max || min || 1) * (max === min ? fraction : 1e-6));
+    return [min - pad, max + pad];
+  }
+
   // Axis ranges use log10 coordinates in Plotly; trace samples remain in data units.
   function visibleYRange(traces, xaxis, yaxis, options = {}) {
     if (!xaxis?.range?.every(finite)) return null;
     const xRange = xaxis.range.map(value => xaxis.type === 'log' ? 10 ** value : Number(value));
-    const low = Math.min(...xRange);
-    const high = Math.max(...xRange);
+    let low = Math.min(...xRange);
+    let high = Math.max(...xRange);
+    // Include the endpoints even when a log round-trip changes their last bit.
+    if (xaxis.type === 'log') {
+      low *= 1 - 4 * Number.EPSILON;
+      high *= 1 + 4 * Number.EPSILON;
+    }
     const log = yaxis?.type === 'log';
-    const values = [];
-    const add = value => {
-      if (finite(value) && (!log || Number(value) > 0)) values.push(Number(value));
-    };
+    const groups = new Map();
     for (const trace of traces || []) {
-      if (trace.visible === false || trace.visible === 'legendonly' || trace.opacity === 0) continue;
-      if ((trace.xaxis && trace.xaxis !== 'x') || (trace.yaxis && trace.yaxis !== 'y')) continue;
+      if (!visibleTrace(trace)) continue;
+      // Fit each spectrum independently so a dense trace cannot obscure a sparse one.
+      const key = options.robust ? trace.legendgroup || trace : null;
+      if (!groups.has(key)) groups.set(key, []);
+      const values = groups.get(key);
+      const add = value => {
+        if (finite(value) && (!log || Number(value) > 0)) values.push(Number(value));
+      };
       const error = trace.error_y;
       for (let index = 0; index < Math.min(trace.x?.length || 0, trace.y?.length || 0); index += 1) {
         const x = trace.x[index];
@@ -37,22 +111,16 @@
         }
       }
     }
-    // In an empty wavelength gap retain the last valid range, never invent flux.
-    if (!values.length) return null;
-    const customRange = options.rangeForValues?.(values, log);
-    if (customRange) return customRange;
     let min = Infinity;
     let max = -Infinity;
-    for (const value of values) {
-      const scaled = log ? Math.log10(value) : value;
-      min = Math.min(min, scaled);
-      max = Math.max(max, scaled);
+    for (const values of groups.values()) {
+      if (!values.length) continue;
+      const [bottom, top] = fluxRange(values, log, options);
+      min = Math.min(min, bottom);
+      max = Math.max(max, top);
     }
-    const fraction = options.padFraction ?? 0.08;
-    const pad = log
-      ? Math.max(0.015, (max - min) * fraction)
-      : Math.max((max - min) * fraction, Math.abs(max || min) * (max === min ? fraction : 1e-6), 1e-300);
-    return [min - pad, max + pad];
+    // In an empty wavelength gap retain the last valid range, never invent flux.
+    return min <= max ? [min, max] : null;
   }
 
   function sameRange(left, right) {
@@ -102,5 +170,5 @@
     schedule();
   }
 
-  return Object.freeze({ bind, visibleYRange });
+  return Object.freeze({ bind, visibleYRange, wavelengthRange, expandWavelengthRange });
 });

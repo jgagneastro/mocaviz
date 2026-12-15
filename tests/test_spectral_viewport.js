@@ -1,7 +1,106 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const { readFileSync } = require('node:fs');
+const { runInNewContext } = require('node:vm');
 const viewport = require('../mocaviz/static/spectral_viewport.js');
+
+test('wavelength bounds include isolated endpoints, but exclude breaks, hidden traces and selection overlays', () => {
+  const x = [0.83, null, ...Array.from({ length: 2000 }, (_, i) => 1 + i / 2000), 2.49, 3];
+  const y = x.map(v => v === 3 ? NaN : 1);
+  assert.deepEqual(viewport.wavelengthRange([
+    { x, y }, { x: [0.5], y: [0], visible: 'legendonly' },
+    { x: [10], y: [1], mode: 'markers', marker: { opacity: 0 } },
+  ]), [0.83, 2.49]);
+  assert.equal(viewport.wavelengthRange([{ x: [1, 2], y: [null, NaN] }]), null);
+  const single = viewport.wavelengthRange([{ x: [2], y: [0] }]);
+  assert.ok(single[0] < 2 && single[1] > 2);
+});
+
+test('off-centre zoom out keeps expanding to both endpoints without overshoot or drift', () => {
+  const expand = viewport.expandWavelengthRange;
+  assert.deepEqual(expand([1, 2], [1, 5], 1, 2), [1, 3]);
+  assert.deepEqual(expand([4, 5], [1, 5], 0, 2), [3, 5]);
+  assert.deepEqual(expand([2, 3], [1, 5], 0.25, 2), [1.75, 3.75]);
+  for (const fraction of [0, 0.08, 0.5, 0.92, 1]) {
+    for (const bounds of [[0.83, 2.49], [0.99, 2.48].map(Math.log10)]) {
+      let range = bounds.map(v => v * 0.05 + (bounds[0] + bounds[1]) * 0.475);
+      for (let step = 0; step < 40; step++) {
+        const next = expand(range, bounds, fraction, Math.exp(0.1));
+        assert.ok(next[0] <= range[0] + 1e-14 && next[1] >= range[1] - 1e-14);
+        assert.ok(next[0] >= bounds[0] && next[1] <= bounds[1]);
+        range = next;
+      }
+      assert.deepEqual(range, bounds);
+    }
+  }
+});
+
+test('the explorer batches wheel events and updates its limits when a comparison is hidden', () => {
+  const frames = [];
+  const updates = [];
+  const axis = { type: 'linear', range: [1, 1.5], minallowed: 1, maxallowed: 3 };
+  const plot = {
+    _fullLayout: { xaxis: axis, yaxis: {} },
+    _fullData: [{ x: [1, 3], y: [-500, 500] }, { x: [1.1, 2.9], y: [1, 2] }],
+  };
+  const context = {
+    plot, URL, document: { addEventListener() {} },
+    window: { mocaSpectralViewport: viewport, location: new URL('https://example.test/spectra') },
+    requestAnimationFrame: callback => frames.push(callback),
+    Plotly: { relayout: (_, patch) => updates.push(patch) },
+  };
+  const source = readFileSync(require.resolve('../mocaviz/static/spectra.js'), 'utf8');
+  runInNewContext(source + '\nspeEl["spe-plot"] = plot; speEl["spe-full-y"] = { checked: false };', context);
+  const event = {
+    clientX: 100, deltaY: 120, deltaMode: 0, preventDefault() {}, stopImmediatePropagation() {},
+    target: { closest: () => true, getBoundingClientRect: () => ({ left: 0, width: 100 }) },
+  };
+  for (let i = 0; i < 20; i++) context.zoomOutSpectra(event);
+  assert.equal(frames.length, 1);
+  frames.shift()();
+  axis.range = updates[0]['xaxis.range'];
+  assert.deepEqual(axis.range, [1, 3]);
+  context.zoomOutSpectra(event);
+  assert.equal(frames.length, 0);
+  plot._fullData[0].visible = 'legendonly';
+  context.refreshSpectraWavelengthBounds();
+  assert.deepEqual(Array.from(updates[1]['xaxis.range']), [1.1, 2.9]);
+  assert.equal(updates[1]['xaxis.minallowed'], 1.1);
+  assert.equal(updates[1]['xaxis.maxallowed'], 2.9);
+});
+
+test('automatic flux limits resist noisy intervals without removing measurements', () => {
+  const x = Array.from({ length: 1000 }, (_, i) => i + 1);
+  const y = x.map(i => i <= 30 ? -3000 : i > 970 ? 4000 : i / 500);
+  const trace = { x, y, legendgroup: 'dense' };
+  const all = { range: [1, 1000] };
+  const robust = { robust: true };
+  const [low, high] = viewport.visibleYRange([trace], all, {}, robust);
+  assert.ok(low < 0 && low > -1 && high > 2 && high < 3);
+  const full = viewport.visibleYRange([trace], all, {});
+  assert.ok(full[0] < -3000 && full[1] > 4000);
+  const zoom = viewport.visibleYRange([trace], { range: [967, 971] }, {}, robust);
+  assert.ok(zoom[0] < 1.94 && zoom[1] > 4000);
+  const sparse = { x: [1, 2], y: [10, 15], legendgroup: 'sparse' };
+  const comparison = viewport.visibleYRange([trace, sparse], all, {}, robust);
+  assert.ok(comparison[1] > 15 && comparison[1] < 16);
+  assert.equal(y[0], -3000);
+  assert.equal(y[999], 4000);
+});
+
+test('clean spectra keep their peaks, and logarithmic fitting excludes nonpositive flux', () => {
+  const x = Array.from({ length: 100 }, (_, i) => i + 1);
+  const y = x.map(i => i === 80 ? 1.8 : i / 100);
+  const all = { range: [1, 100] };
+  const robust = { robust: true };
+  assert.ok(viewport.visibleYRange([{ x, y }], all, {}, robust)[1] > 1.8);
+  y[79] = 1e20;
+  y[13] = -1e20;
+  const range = viewport.visibleYRange([{ x, y }], all, { type: 'log' }, robust);
+  assert.ok(range[0] < -2 && range[0] > -3 && range[1] > 0 && range[1] < 1);
+  assert.equal(viewport.visibleYRange([{ x, y: x.map(() => 0) }], all, { type: 'log' }, robust), null);
+});
 
 test('only finite visible flux inside the wavelength window determines the range', () => {
   const traces = [

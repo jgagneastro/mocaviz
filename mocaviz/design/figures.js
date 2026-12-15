@@ -29,6 +29,9 @@ function extent(g){
  for(const [axis,pair] of Object.entries(raw)){
   const bounds=data[axis]
   if(!bounds||!span(bounds))continue
+  // The spectral domain runs from the first to the last wavelength, even
+  // when the plot was re-rendered while zoomed in.
+  if(spectral&&axis==='xaxis'){raw[axis]=bounds.slice();continue}
   const pad=span(bounds)*.055
   let full=[bounds[0]-pad,bounds[1]+pad]
   if(pair[0]>pair[1])full.reverse()
@@ -129,6 +132,9 @@ function attach(g){
  const prev=states.get(g)
  if(prev)g.removeListener?.('plotly_relayout',prev.fn)
  const state={...extent(g),previous:copyRanges(g)}
+ if(!prev&&tool==='spectra'&&g.id==='spe-plot')g.on('plotly_restyle',([change])=>{
+   if(change?.visible!==undefined)attach(g)
+ })
  if(!prev)g.addEventListener('wheel',e=>{
    const s=states.get(g)
    if(!s||!g._fullLayout||g._fullLayout.scene?.camera||!e.deltaY)return
@@ -136,7 +142,8 @@ function attach(g){
    const axes=Object.keys(s.data).filter(k=>r[k]&&!g._fullLayout[k].fixedrange)
    if(!axes.length)return
    const full=axes.every(k=>Math.min(...r[k])<=s.data[k][0]&&Math.max(...r[k])>=s.data[k][1])
-   const floor=s.points.length&&count(s.points,r)<=5
+   const windowRange=g._fullLayout.yaxis?.fixedrange?{...r,yaxis:[-Infinity,Infinity]}:r
+   const floor=s.points.length&&count(s.points,windowRange)<=5
    if(e.deltaY>0&&full||e.deltaY<0&&floor){e.stopImmediatePropagation();e.preventDefault()}
  },{capture:true,passive:false})
  state.fn=e=>{if(e&&Object.keys(e).some(k=>/^[xy]axis\d*\.(range|autorange)/.test(k)))clampZoom(g,state)}

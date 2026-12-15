@@ -10,8 +10,8 @@ STATIC_DIR = ROOT / "mocaviz" / "static"
 class SpectraViewportTests(unittest.TestCase):
     def test_plotly_ui_revision_preserves_zoom_across_display_option_renders(self):
         source = (STATIC_DIR / "spectra.js").read_text(encoding="utf-8")
-        layout = source.split("function spectraLayout(processed, viewport = null)", 1)[1].split(
-            "function spectraYAxisValues",
+        layout = source.split("function spectraLayout(traces, viewport = null)", 1)[1].split(
+            "function featureAnnotationX",
             1,
         )[0]
 
@@ -31,7 +31,7 @@ class SpectraViewportTests(unittest.TestCase):
         )[0]
 
         self.assertIn("preserveViewport: true", controls)
-        self.assertIn('["spe-snr", "spe-fnu", "spe-normalize"].includes(id)', controls)
+        self.assertIn('["spe-snr", "spe-fnu", "spe-normalize", "spe-full-y"].includes(id)', controls)
         self.assertIn(
             'speEl["spe-hide-ignored"].addEventListener("change", () => loadSpectra({ preserveViewport: true }))',
             controls,

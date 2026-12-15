@@ -42,6 +42,7 @@ Object.assign(words,{
  "click points to inspect objects.": "Cliquez sur un point pour examiner l’objet.",
  "log x axis": "Axe X logarithmique",
  "log y axis": "Axe Y logarithmique",
+ "show full y range": "Afficher toute la plage de l’axe Y",
  "off": "Désactivé",
  "hide ignored spectral points": "Masquer les points spectraux exclus",
  "no object loaded": "Aucun objet chargé",
