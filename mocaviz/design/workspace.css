@@ -1,0 +1,22 @@
+@font-face{font-family:Inter;src:url('/design/inter-latin.woff2') format('woff2');font-weight:100 900;font-display:swap}
+html[data-workspace]{--accent:var(--moca-accent,#067976);--font-body:Inter,system-ui;--primary:var(--moca-accent,#006d69);--border:#d2dfeb}
+html[data-workspace] body{font-family:var(--font,Inter,system-ui);max-width:100%;overflow-x:hidden;margin:0}
+html[data-workspace] :is(input,select,button,textarea){font-family:inherit;accent-color:var(--primary)}
+html[data-workspace] :is(button,input,select,textarea){border-radius:7px}
+html[data-workspace] :is(button,summary,a):focus-visible{outline:3px solid #32bbaa;outline-offset:2px}
+html[data-workspace] :is(h1,h2,h3){letter-spacing:-.028em}
+html[data-workspace] button{height:auto;white-space:normal}
+html[data-workspace] :is(.panel,.card,fieldset){border-radius:11px}
+html[data-workspace] :is(.eyebrow,legend){letter-spacing:.035em}
+html[data-workspace] button[type=submit]{background:#006c68;color:white}
+html[data-workspace] :is(select,input,textarea){max-width:100%}
+html[data-workspace] :is(.panel,.workspace,aside,main){min-width:0}
+[data-tool=spherex-autotype] #catalog-spectrum-lookup button{margin:10px 0 6px;width:100%}
+[data-tool=spherex-autotype] #catalog-spectrum-lookup input{font-variant-numeric:tabular-nums}
+html[data-workspace] header{background:var(--moca-nav,#102a46)}
+html[data-workspace] body{background-color:var(--moca-paper,#f0f5fa)}
+html[data-tool="association-audit"] .mv-orbit:not([hidden]){
+  display:flex;align-items:center;flex-wrap:wrap;gap:16px;padding:8px 14px;color:#183858;background:#f3f7fb;
+  font:550 13px/1.4 var(--font-body);border-bottom:1px solid var(--border)
+}
+html[data-tool="association-audit"] .mv-orbit label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}

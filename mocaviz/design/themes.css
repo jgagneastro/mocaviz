@@ -1,0 +1,48 @@
+#moca-look,#moca-styles button{display:inline-flex;justify-content:center;align-items:center;gap:6px;border:1px solid #cbdae5;border-radius:10px;cursor:pointer;font:600 13px/1.3 Inter,system-ui;color:#14304c;background:#fff;padding:9px 12px;min-height:0;letter-spacing:0;text-transform:none;height:auto;box-shadow:none;margin:0}
+#moca-look{color:inherit;background:transparent;border:0;padding:5px;flex-shrink:0}
+#header #moca-look{color:inherit}#moca-look:hover{opacity:.8}
+#moca-styles{color:#152940;border:0;background:white;padding:24px;width:min(94vw,610px);max-height:92dvh;overflow:auto;border-radius:19px;box-shadow:0 20px 110px #04112455;font:14px/1.45 Inter,system-ui}
+#moca-styles::backdrop{background:#03132685;backdrop-filter:blur(3px)}
+#moca-styles form{margin:0}
+#moca-styles :is(header,footer){display:flex;align-items:center;justify-content:space-between;padding:0;margin:0;background:none;border:none}
+#moca-styles footer{margin:20px 0 0}
+#moca-styles h2{margin:0;font:650 23px/1.2 Inter,system-ui;color:#102642}
+#moca-styles #looks-status{margin:5px 0 0;color:#486177;font:13px/1.4 Inter,system-ui}
+#moca-styles h3{margin:18px 0 9px;font:600 14px Inter,system-ui;color:#486177}
+#moca-styles form>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#moca-styles form>div>button{display:flex;align-items:stretch;text-align:left;flex-direction:column;min-width:0;white-space:normal}
+#moca-styles button[aria-pressed=true]{outline:2px solid #097b7a;outline-offset:1px}
+#moca-styles button:hover{border-color:#008679}
+#moca-styles i{height:12px;display:block;border-radius:4px}
+#moca-styles strong{font-size:17px;line-height:1.25;overflow-wrap:anywhere}
+#moca-styles small{font-size:11px}
+#moca-styles svg{height:49px;width:100%;border-radius:4px}
+#moca-styles #looks-close{border:0;font-size:24px;padding:0 7px}
+#moca-styles #looks-apply{color:white;background:#006b69;border-color:transparent;padding:11px 21px}
+html[data-moca-theme]:not([data-moca-theme="0"]) :is(body,.app-shell,.app-shell button,input,select,textarea,.mv .mv-nav){font-family:var(--font)!important}
+html[data-moca-theme]:not([data-moca-theme="0"]) :is(h1,h2,h3,.wordmark,.mv-logo){font-family:var(--moca-heading)!important}
+html[data-moca-theme]:not([data-moca-theme="0"]) :is(.mv-card,.mv-tool,.mv-feature,.mv-home article,.app-shell .visual-area,.app-shell .controls,.box,.report-section,.plot-layout){border-radius:var(--radius)!important}
+html[data-moca-theme]:not([data-moca-theme="0"]) :is(.mv-nav,.report-head,#header){background:var(--moca-nav)!important}
+html[data-moca-theme]:not([data-moca-theme="0"]) :is(.mv .mv-tabs [aria-pressed=true],.mv-filter [aria-pressed=true],.mv .app-shell button.primary){background:var(--moca-accent)!important;color:white!important}
+html[data-moca-theme]:not([data-moca-theme="0"]) :is(.app-shell .workspace,body.mv,.mv-strip){background:var(--moca-paper)}
+html[data-moca-scatter]:not([data-moca-scatter="0"]) .mv-chart{font-family:var(--scatter-font)}
+html[data-moca-scatter]:not([data-moca-scatter="0"]) .mv-chart>rect{fill:var(--scatter-bg)}
+html[data-moca-scatter]:not([data-moca-scatter="0"]) .mv-chart>path[stroke="#e1e9f0"]{stroke:var(--scatter-grid)}
+@media(max-width:1220px){#moca-look span{display:none}}
+@media(max-width:620px){#moca-styles{padding:18px}#moca-styles form>div{grid-template-columns:1fr 1fr}#moca-styles strong{font-size:15px}#moca-styles svg{height:38px}.mv .mv-nav .mv-width{gap:11px}}
+.report-viz{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:10px 18px;background:var(--wash);border-bottom:1px solid var(--line)}
+.report-viz strong{color:var(--muted);font:600 12px Inter,system-ui}
+.report-viz a{font:550 12px/1.4 Inter,system-ui;display:inline-flex;align-items:center;gap:4px;background:white;border:1px solid var(--line);padding:5px 9px;border-radius:7px;color:var(--sea);text-decoration:none}
+.report-viz a:hover{border-color:var(--sea)}
+.report-viz a:after,.viz-report-menu a:after{content:"↗";font-size:11px;opacity:.77}
+.report-tools .viz-report-menu .drop-menu{z-index:18;max-height:min(58vh,520px);overflow:auto;min-width:226px}
+.viz-report-menu a{justify-content:space-between}
+@media(max-width:730px){.report-tools{flex-wrap:wrap}.report-viz{padding:8px 11px}.report-tools .viz-report-menu .drop-menu{right:0;max-width:80vw}.report-mainline{flex-wrap:wrap}}
+#moca-styles button{width:auto;max-width:none;overflow-wrap:normal}
+#moca-styles form>div>button{width:100%;min-height:92px}
+#moca-styles form>header{display:flex;align-items:center;justify-content:space-between;margin:0}
+#moca-styles #looks-close{width:34px;height:34px}
+#moca-styles h2,#moca-styles h3{font-family:Inter,system-ui!important}
+#moca-styles strong{letter-spacing:0}
+#header #moca-look{min-width:27px}
+@media(max-width:1360px){#header #moca-look span{display:none}}

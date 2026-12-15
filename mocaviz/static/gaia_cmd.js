@@ -2240,8 +2240,8 @@ function hoverText(row) {
     finite(row.x2_extinction_a) ? `A(${bandLabel(row.x2_psid)}): ${formatNumber(row.x2_extinction_a, 3)} mag` : null,
     finite(row.y_extinction_a) ? `A(${bandLabel(row.y_psid)}): ${formatNumber(row.y_extinction_a, 3)} mag` : null,
     finite(row.x_original) && finite(row.y_original) ? `Uncorrected CMD position: ${formatNumber(row.x_original, 3)}, ${formatNumber(row.y_original, 3)}` : null,
-    finite(row._xError) ? `x error: +/- ${formatNumber(row._xError, 3)} mag` : null,
-    finite(row._yError) ? `y error: +/- ${formatNumber(row._yError, 3)} mag` : null,
+    finite(row._xError) ? `x error: ± ${formatNumber(row._xError, 3)} mag` : null,
+    finite(row._yError) ? `y error: ± ${formatNumber(row._yError, 3)} mag` : null,
     `Distance: ${distanceText(row.distance_pc, row.distance_pc_unc)}`,
     finite(row.ruwe) ? `RUWE: ${formatNumber(row.ruwe, 3)}${row._deemphasized ? " (de-emphasized)" : ""}` : null,
     finite(row.age_myr) ? `Age: ${formatNumber(row.age_myr, 1)} Myr` : null,
@@ -2374,13 +2374,13 @@ function shortBandLabel(label) {
 function magText(value, unc) {
   if (!finite(value)) return "";
   const base = `${formatNumber(value, 3)} mag`;
-  return finite(unc) ? `${base} +/- ${formatNumber(unc, 3)}` : base;
+  return finite(unc) ? `${base} ± ${formatNumber(unc, 3)}` : base;
 }
 
 function distanceText(value, unc) {
   if (!finite(value)) return "";
   const base = `${formatNumber(value, 2)} pc`;
-  const err = finite(unc) ? ` +/- ${formatNumber(unc, 2)}` : "";
+  const err = finite(unc) ? ` ± ${formatNumber(unc, 2)}` : "";
   return `${base}${err}`;
 }
 

@@ -1749,7 +1749,7 @@ function uncertaintyText(value, uncertainty, unit, digits) {
   if (valueNumber === null) return "unavailable";
   const uncertaintyNumber = asNumber(uncertainty);
   const rounded = oneSignificantUncertaintyLabel(valueNumber, uncertaintyNumber);
-  if (rounded) return `${rounded.value} ${unit} +/- ${rounded.unc} ${unit}`;
+  if (rounded) return `${rounded.value} ${unit} ± ${rounded.unc} ${unit}`;
   return `${formatFixed(valueNumber, digits ?? 2)} ${unit}`;
 }
 
@@ -1762,7 +1762,7 @@ function signedUncertaintyText(value, uncertainty, unit, digits) {
   const rounded = oneSignificantUncertaintyLabel(valueNumber, uncertaintyNumber);
   if (rounded) {
     const roundedSign = Number(rounded.value) > 0 ? "+" : "";
-    return `${roundedSign}${rounded.value}${unitText} +/- ${rounded.unc}${unitText}`;
+    return `${roundedSign}${rounded.value}${unitText} ± ${rounded.unc}${unitText}`;
   }
   return `${sign}${formatFixed(valueNumber, digits ?? 2)}${unitText}`;
 }
@@ -3298,7 +3298,7 @@ function rvbamLiteratureRvSummaryText() {
   const unit = "km/s";
   const fallbackSuffix = rvbamLiteratureRvSummarySuffix(literatureRv);
   const rounded = oneSignificantUncertaintyLabel(literatureRv.value, literatureRv.uncertainty);
-  if (rounded) return `${literatureRv.label} = ${rounded.value} ${unit} +/- ${rounded.unc} ${unit}${fallbackSuffix}`;
+  if (rounded) return `${literatureRv.label} = ${rounded.value} ${unit} ± ${rounded.unc} ${unit}${fallbackSuffix}`;
   return `${literatureRv.label} = ${formatFixed(literatureRv.value, 1)} ${unit}${fallbackSuffix}`;
 }
 
@@ -3661,10 +3661,10 @@ function averageStatsLabel(stats, ySpec, options = {}) {
   if (stats.unc !== null && stats.unc > 0) {
     if (options.compactRvUncertainty && ySpec.key === "rv_kms") {
       const rounded = oneSignificantUncertaintyLabel(stats.mean, stats.unc);
-      if (rounded) return `${prefix} = ${rounded.value}${unit} +/- ${rounded.unc}${unit}`;
+      if (rounded) return `${prefix} = ${rounded.value}${unit} ± ${rounded.unc}${unit}`;
     }
     const meanText = `${formatFixed(stats.mean, digits)}${unit}`;
-    return `${prefix} = ${meanText} +/- ${formatFixed(stats.unc, digits)}${unit}`;
+    return `${prefix} = ${meanText} ± ${formatFixed(stats.unc, digits)}${unit}`;
   }
   const meanText = `${formatFixed(stats.mean, digits)}${unit}`;
   return `${prefix} = ${meanText}`;

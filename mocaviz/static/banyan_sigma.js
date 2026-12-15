@@ -36,6 +36,10 @@ async function initBanyanSigma() {
   renderBanyanSigmaInputTable();
   await loadBanyanSigmaModel();
   setBanyanSigmaLoader(false);
+  if (!bsigState.loadToken && !bsigEl['bsig-ra'].value) {
+    await loadBanyanSigmaObject(currentBanyanSigmaOid());
+    if (bsigState.object && !bsigState.runToken) await runBanyanSigma();
+  }
 }
 
 function collectBanyanSigmaElements() {
@@ -94,7 +98,7 @@ function bindBanyanSigmaControls() {
     bsigEl[`bsig-${field}`].addEventListener("change", renderBanyanSigmaInputTable);
   }
   window.addEventListener("resize", debounce(() => {
-    if (bsigState.result) Plotly.Plots.resize(bsigEl["bsig-prob-plot"]);
+
   }, 150));
 }
 
@@ -202,8 +206,8 @@ async function runBanyanSigma() {
   setBanyanSigmaLoader(true);
   bsigEl["bsig-run"].disabled = true;
   try {
-    const params = connectionParams();
-    const response = await postJson(bsigAppUrl(`api/banyan-sigma/run?${params.toString()}`), payload);
+    const response = await postJson('/api/studio/banyan', payload);
+    bsigState.scoredInput = JSON.stringify(payload);
     if (!response.ok) throw new Error(response.error || "BANYAN Σ run failed");
     bsigState.result = response.result || null;
     if (response.stored) {
@@ -293,31 +297,35 @@ function renderBanyanSigmaResult(result, cache) {
   renderBanyanSigmaResultsTable(result.top_rows || []);
 }
 
-function renderBanyanSigmaPlot(rows) {
-  bsigEl["bsig-empty-state"].hidden = Boolean(rows.length);
-  if (!rows.length) {
-    Plotly.purge(bsigEl["bsig-prob-plot"]);
-    return;
-  }
-  const displayRows = [...rows].reverse();
-  const colors = displayRows.map((row) => row.is_field ? "#77717b" : row.rank === 1 ? "#0072b2" : "#009e73");
-  const trace = {
-    type: "bar",
-    orientation: "h",
-    x: displayRows.map((row) => row.probability_pct || 0),
-    y: displayRows.map((row) => row.hypothesis || ""),
-    marker: { color: colors },
-    hovertemplate: "%{y}<br>%{x:.4g}%<extra></extra>",
+async function renderBanyanSigmaPlot(rows) {
+  bsigEl["bsig-empty-state"].hidden = !!rows.length;
+  const result=bsigState.result;
+  if (!result) return;
+  const fr=document.documentElement.lang==='fr';
+  const full=document.getElementById("bsig-full-csv");
+  full.disabled=false;
+  full.textContent=(fr?'CSV complet':'Full CSV')+' ('+result.scored+')';
+  const input=bsigState.scoredInput;
+  full.onclick=async()=>{
+    full.disabled=true;
+    try {
+      const response=await fetch('/api/studio/banyan?format=csv',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:input
+      });
+      if(!response.ok)throw Error(fr?'Échec de l’exportation CSV':'CSV export failed');
+      const a=document.createElement('a');
+      const url=URL.createObjectURL(await response.blob());
+      a.href=url;
+      a.download="banyan_sigma_all.csv";
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),10000);
+    } catch(error) {
+      setBanyanSigmaStatus(error.message, "error");
+    } finally { full.disabled=false; }
   };
-  const layout = {
-    margin: { l: 92, r: 22, t: 24, b: 42 },
-    paper_bgcolor: "#ffffff",
-    plot_bgcolor: "#ffffff",
-    xaxis: { title: "Probability (%)", rangemode: "tozero" },
-    yaxis: { automargin: true },
-    font: { family: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", size: 12 },
-  };
-  Plotly.react(bsigEl["bsig-prob-plot"], [trace], layout, plotConfig("banyan_sigma_probabilities"));
+  bsigEl['bsig-export-csv'].textContent=(fr?'CSV des meilleures associations':'Top associations CSV')+' ('+result.matches.length+')';
+  const mod=await import('/design/banyan.js');
+  if(result===bsigState.result)mod.compare(bsigEl['bsig-prob-plot'],result)
 }
 
 function renderBanyanSigmaResultsTable(rows) {
@@ -436,6 +444,7 @@ function formatBanyanSigmaHypothesisCount(meta) {
 
 function formatBanyanSigmaHypothesisFilterNote(filter) {
   if (!filter?.applied || !finite(filter.tested_count) || !finite(filter.total_count)) return "";
+  if(document.documentElement.lang==="fr")return "* Après le filtre de distance, "+formatInteger(filter.tested_count)+" hypothèses sur "+formatInteger(filter.total_count)+" ont été évaluées, y compris celle du champ.";
   const excluded = finite(filter.excluded_count) ? `; ${formatInteger(filter.excluded_count)} excluded` : "";
   return `*Model hypotheses shows tested/total after distance-range filtering (${formatInteger(filter.tested_count)}/${formatInteger(filter.total_count)}${excluded}); the field hypothesis is retained.`;
 }
@@ -452,9 +461,12 @@ async function clearBanyanSigmaCache() {
 }
 
 function exportBanyanSigma(kind) {
-  const rows = bsigState.result?.top_rows || [];
+  const rows = bsigState.result?.matches || [];
   if (!rows.length) return;
-  const columns = ["rank", "hypothesis", "probability_pct", "d_opt", "ed_opt", "rv_opt", "erv_opt", "xyz_sep", "uvw_sep", "xyz_sig", "uvw_sig", "mahalanobis"];
+  // Match the server export even when Flask sorts keys in JSON.
+  const order="rank hypothesis probability probability_pct is_field ln_p d_opt rv_opt ed_opt erv_opt x y z u v w ex ey ez eu ev ew xyz_sep uvw_sep xyz_sig uvw_sig mahalanobis".split(" ");
+  const columns=order.filter(k=>Object.hasOwn(rows[0],k));
+  for(const key of Object.keys(rows[0]))if(key!=="components"&&!order.includes(key))columns.push(key);
   const delimiter = kind === "tsv" ? "\t" : ",";
   const text = [
     columns.join(delimiter),
@@ -533,7 +545,7 @@ function finite(value) {
 
 function formatNumber(value, digits = 3) {
   if (!finite(value)) return "";
-  return Number(value).toLocaleString(undefined, {
+  return Number(value).toLocaleString(document.documentElement.lang==="fr"?"fr-CA":"en-CA", {
     maximumFractionDigits: digits,
     minimumFractionDigits: 0,
     useGrouping: false,
@@ -543,13 +555,14 @@ function formatNumber(value, digits = 3) {
 function formatPercent(value) {
   if (!finite(value)) return "--";
   const number = Number(value);
+  if (number>0&&number<0.0001)return number.toExponential(2).replace(".",document.documentElement.lang==="fr"?",":".")+"%";
   const digits = number >= 10 ? 2 : number >= 1 ? 3 : 4;
   return `${formatNumber(number, digits)}%`;
 }
 
 function formatInteger(value) {
   if (!finite(value)) return "--";
-  return Number(value).toLocaleString(undefined, { maximumFractionDigits: 0 });
+  return Number(value).toLocaleString(document.documentElement.lang==="fr"?"fr-CA":"en-CA", { maximumFractionDigits: 0 });
 }
 
 function firstParam(params, ...keys) {
@@ -560,7 +573,8 @@ function firstParam(params, ...keys) {
 }
 
 function csvCell(value, delimiter) {
-  const text = formatCell(value);
+  // Preserve very small probabilities and every significant digit.
+  const text = value===true?"True":value===false?"False":String(value??"");
   if (text.includes(delimiter) || text.includes("\n") || text.includes('"')) {
     return `"${text.replace(/"/g, '""')}"`;
   }

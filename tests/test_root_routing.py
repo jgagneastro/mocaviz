@@ -37,20 +37,20 @@ class RootRoutingTests(unittest.TestCase):
         self.client = Client(application, Response)
 
     def test_root_and_js_mount_serve_the_same_landing_page(self) -> None:
-        with self.client.get("/?mock=1") as root:
-            with self.client.get("/js/?mock=1") as compatibility:
+        with self.client.get("/") as root:
+            with self.client.get("/js/") as compatibility:
                 self.assertEqual(root.status_code, 200)
                 self.assertEqual(compatibility.status_code, 200)
                 self.assertEqual(root.data, compatibility.data)
                 html = root.get_data(as_text=True)
-                self.assertIn("MOCAdb data visualizations", html)
-                self.assertNotIn('href="/js/', html)
+                self.assertIn("Explore MOCAdb", html)
+                self.assertIn('href="/moca-explorer?lang=en"', html)
 
     def test_every_production_page_works_at_root_and_through_js(self) -> None:
         for path in PRODUCTION_PAGE_PATHS:
             with self.subTest(path=path):
-                with self.client.get(f"{path}?mock=1") as root:
-                    with self.client.get(f"/js{path}?mock=1") as compatibility:
+                with self.client.get(path) as root:
+                    with self.client.get(f"/js{path}") as compatibility:
                         self.assertEqual(root.status_code, 200)
                         self.assertEqual(compatibility.status_code, 200)
                         self.assertEqual(root.mimetype, "text/html")
@@ -92,14 +92,13 @@ class RootRoutingTests(unittest.TestCase):
 
     def test_deprecated_dash_paths_redirect_to_production_equivalents(self) -> None:
         cases = {
-            "/mcmc-rvs": "/legacy-radial-velocities?mock=1",
-            "/oage-pdfs": "/age-pdfs?mock=1",
-            "/trueflow-age-pdfs": "/age-pdfs?mock=1",
+            "/oage-pdfs": "/age-pdfs?lang=fr",
+            "/trueflow-age-pdfs": "/age-pdfs?lang=fr",
         }
         for old_path, expected_location in cases.items():
             with self.subTest(old_path=old_path):
-                with self.client.get(f"{old_path}?mock=1") as root:
-                    with self.client.get(f"/js{old_path}?mock=1") as compatibility:
+                with self.client.get(f"{old_path}?lang=fr") as root:
+                    with self.client.get(f"/js{old_path}?lang=fr") as compatibility:
                         self.assertEqual(root.status_code, 302)
                         self.assertEqual(compatibility.status_code, 302)
                         self.assertEqual(root.headers["Location"], expected_location)

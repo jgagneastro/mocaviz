@@ -1,0 +1,88 @@
+{% macro t(en,frtext) -%}{{ frtext if fr else en }}{%- endmacro %}
+{% macro icon(name) -%}<svg class="mv-icon" aria-hidden="true"><use href="/design/icons.svg#{{name}}"/></svg>{%- endmacro %}
+<!DOCTYPE html>
+<html lang="{{lang}}" data-view="{{view}}" data-tool="{{key}}">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{entry.title[fr] if entry else t("Visualize MOCAdb","Visualiser MOCAdb")}} · MOCAviz</title>
+<link rel="icon" href="/design/mocadb-mark.webp">
+<link rel="preload" href="/design/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+{{nativehead}}
+<link rel="stylesheet" href="{{asset('studio.css')}}">
+{% if view=='native' %}<link rel="stylesheet" href="{{asset('native.css')}}">{% if fr %}<script src="{{asset('fr.js')}}"></script><script src="{{asset('extra-fr.js')}}"></script>{% endif %}<script src="{{asset('figures.js')}}"></script><script src="{{asset('localize.js')}}"></script><script src="{{asset('native.js')}}"></script>
+{% elif entry %}<link rel="stylesheet" href="{{asset('science.css')}}">{% endif %}
+<link rel="stylesheet" href="{{asset('themes.css')}}"><script src="{{asset('themes.js')}}"></script>
+</head>
+<body class="mv {{ classes }}">
+<header class="mv-nav">
+ <div class="mv-width">
+  <a class="mv-logo" href="{{link('')}}" aria-label="MOCAviz"><img src="/design/mocadb-mark.webp" width="37" height="37" alt=""><span>MOCA<b>viz</b></span></a>
+  <button id="tool-switch" aria-haspopup="dialog">{{icon('grid')}}<span>{{t('All tools','Tous les outils')}}</span>{{icon('down')}}</button>
+  <span class="mv-spacer"></span>
+  {% if not entry and not verified %}<a class="mv-other" href="/team/?lang={{lang}}">{{t('Collaborator access','Accès des collaborateurs')}}</a>{% endif %}
+  <a class="mv-other" href="https://mocadb.ca/{{lang}}/">MOCAdb {{icon('external')}}</a>
+  <a class="mv-other" href="https://github.com/mocadb" title="GitHub" aria-label="GitHub">{{icon('git')}}<span>GitHub</span></a>
+  <a class="mv-lang" href="{{ link(lang='en' if fr else 'fr') }}" hreflang="{{'en' if fr else 'fr'}}">{{'EN' if fr else 'FR'}}</a>
+ </div>
+</header>
+<dialog id="mv-menu" aria-label="{{t('All tools','Tous les outils')}}">
+ <div class="mv-search">{{icon("search")}}<input autofocus type="search" autocomplete="off" placeholder="{{t('Find a tool…','Trouver un outil…')}}" id="menu-find" aria-label="{{t('Search tools','Chercher un outil')}}"><button data-close aria-label="{{t('Close','Fermer')}}">{{icon('close')}}</button></div>
+ <nav>{% for item in tools.values() %}<a data-find="{{item.title|join(' ')}} {{item.slug}}" href="{{link(item.slug)}}">{{icon(item.icon)}} {{item.title[fr]}}<small>{{groups[item.group][fr]}}</small></a>{% endfor %}</nav>
+ <p hidden>{{t("No matches. Try a different name.","Aucun résultat. Essayez un autre nom.")}}</p>
+</dialog>
+{% if view == 'home' %}
+<main class="mv-width mv-home">
+ <div class="mv-intro">
+  <div><h1>{{t('Explore MOCAdb','Explorer MOCAdb')}}</h1>
+  <p>{{t('Interactive tools for young associations and ultracool dwarfs.','Outils interactifs pour les associations jeunes et les naines ultrafroides.')}}</p></div>
+  <label class="mv-search">{{icon('search')}}<input type="search" placeholder="{{t('Search tools, e.g. spectra','Rechercher un outil, ex. spectres')}}" id="find" autocomplete="off" aria-label="{{t('Search tools','Chercher un outil')}}"><kbd>/</kbd></label>
+ </div>
+ <div class="mv-features">
+ {% for slug,category,pic,headline,short,tag in [('moca-explorer','A','pleiades',t('Young associations','Associations jeunes'),t('Trace members of the β Pictoris moving group in space and velocity.','Suivez les membres du groupe β Pictoris dans l’espace des positions et des vitesses.'),t('Open MOCA Explorer','Ouvrir l’explorateur MOCA')),('bd-colors','D','simp-0136',t('Ultracool dwarfs','Naines ultrafroides'),t('Compare infrared colours and spectral types from late M to T.','Comparez les couleurs infrarouges et les types spectraux de la fin de classe M à T.'),t('Explore photometry','Explorer la photométrie'))] %}
+ <a class="mv-feature {{category}}" href="{{link(slug)}}" style="--picture:url('/design/{{pic}}.webp')">
+ <div><h2>{{headline}}</h2><p>{{short}}</p></div>
+ <b>{{tag}} {{icon('arrow')}}</b></a>
+ {% endfor %}
+ </div>
+ <section id="directory" aria-labelledby="mv-directory-title">
+ <div class="mv-section"><h2 id="mv-directory-title">{{t('Tool directory','Répertoire des outils')}} <span id="tally" aria-live="polite">{{tools|length}}</span></h2>
+ <div class="mv-buttons"><button aria-label="{{t('Card view','Vue en grille')}}" data-grid="cards" aria-pressed="true">{{icon('grid')}}</button><button aria-label="{{t('List view','Vue en liste')}}" data-grid="list" aria-pressed="false">{{icon('list')}}</button></div></div>
+ <div class="mv-filter" role="group" aria-label="{{t('Categories','Catégories')}}"><button data-group="*" aria-pressed="true">{{t('All','Tout')}}</button>{% for g,label in groups.items() %}<button data-group="{{g}}" aria-pressed="false">{{label[fr]}}</button>{% endfor %}<button data-group="pinned" aria-pressed="false">{{icon('star')}}{{t('Saved','Favoris')}}</button></div>
+ <div id="tools" data-mode="cards">
+ {% for item in tools.values() %}<article data-group="{{item.group}}" data-id="{{item.slug}}" data-find="{{ item.title|join(' ') }} {{item.about|join(' ')}} {{item.slug}} {{groups[item.group]|join(' ')}}">
+  <a class="mv-tool" href="{{link(item.slug)}}"><i>{{icon(item.icon)}}</i><div><h3>{{item.title[fr]}}</h3><p>{{item.about[fr]}}</p></div></a>
+  <button class="mv-pin" title="{{t('Save tool','Ajouter aux favoris')}}" aria-label="{{t('Save','Ajouter aux favoris')}} · {{item.title[fr]}}" aria-pressed="false">{{icon('star')}}</button>
+ </article>{% endfor %}</div>
+ <div id="mv-empty" hidden><p></p><button class="mv-action">{{t('Show all tools','Afficher tous les outils')}}</button></div>
+ </section>
+ <footer class="mv-foot"><span>{{t('Montreal Open Clusters and Associations Database','Base de données de Montréal sur les amas ouverts et les associations')}}</span><a href="/js/?interface=classic&amp;lang={{lang}}">{{t('Classic MOCAviz','MOCAviz classique')}} {{icon('external')}}</a></footer>
+</main>
+{% else %}
+<section class="mv-strip">
+ <div class="mv-width">
+  <div class="mv-head"><a href="{{link('')}}#directory">{{icon('back')}}{{groups[entry.group][fr]}}</a><h1>{{entry.title[fr]}}</h1></div>
+  <div class="mv-controls">
+   <span class="mv-label {{view}}">{{ t('Simplified controls','Commandes simplifiées') if view=='lab' else 'MOCAdb' }}</span>
+   {% if entry.kind=='lab' %}
+   <a class="mv-action" data-mode-link href="{{link(mode='full')}}" {% if view=='native' %}hidden{% endif %}>{{icon('sliders')}} {{t('Full controls','Mode avancé')}}</a>
+   {% if view=='native' %}<a class="mv-action" data-mode-link href="{{link(mode=None)}}">{{icon('back')}}{{t('Simplified controls','Commandes simplifiées')}}</a>{% endif %}
+   {% endif %}
+   {% if view=='native' %}<button class="mv-action" id="toggle-controls" aria-expanded="true">{{icon('sliders')}}{{t("Controls","Réglages")}}</button>{% endif %}
+   <button class="mv-action" id="info-btn"  aria-label="{{t('About this tool','À propos de cet outil')}}">{{icon('info')}}</button>
+  </div>
+ </div>
+</section>
+<dialog id="mv-info" class="mv-pop">
+ <button data-close aria-label="{{t('Close','Fermer')}}">{{icon('close')}}</button>
+ <h2>{{entry.title[fr]}}</h2><p>{{entry.about[fr]}}</p>
+ {% if not verified %}<a class="mv-action" href="{{link(interface='classic')}}">{{t('Classic interface','Interface classique')}} {{icon("external")}}</a>{% endif %}
+ </dialog>
+{% if view=='native' %}{{markup}}{% elif view=='bench' %}
+<iframe class="studio-workspace" title="{{entry.title[fr]}}" src="{{link(workspace=1)}}"></iframe>
+{% else %}
+<main id="mv-work" class="mv-width"></main>
+<script type="module" src="{{asset('lab.js')}}"></script>
+{% endif %}
+{% endif %}
+<script src="{{asset('studio.js')}}"></script>
+</body></html>

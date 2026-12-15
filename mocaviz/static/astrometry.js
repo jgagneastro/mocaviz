@@ -1631,7 +1631,7 @@ function renderAstrometryPlot(axis, prepared, options = {}) {
     line: { width: 0 },
     fill: "tonexty",
     fillcolor: "rgba(55,126,184,0.16)",
-    name: "Model +/-1 sigma",
+    name: "Model ±1 sigma",
     showlegend: isRa,
     hoverinfo: "skip",
   });
@@ -3181,8 +3181,8 @@ function renderAstrometryTable() {
             <td>${escapeHtml(row.moca_psid ?? "—")}</td>
             <td>${row.airmass == null ? "N/A" : formatNumber(row.airmass, 3)}</td>
             <td>${formatNumber(row.measurement_epoch_yr, 5)}</td>
-            <td>${formatNumber(row.rel_ra, 2)} +/- ${formatNumber(row.ra_unc_mas, 2)} mas</td>
-            <td>${formatNumber(row.rel_dec, 2)} +/- ${formatNumber(row.dec_unc_mas, 2)} mas</td>
+            <td>${formatNumber(row.rel_ra, 2)} ± ${formatNumber(row.ra_unc_mas, 2)} mas</td>
+            <td>${formatNumber(row.rel_dec, 2)} ± ${formatNumber(row.dec_unc_mas, 2)} mas</td>
             <td title="${formatNumber(row.plot_ra, 8)} deg">${formatRaSexagesimal(row.plot_ra)}</td>
             <td title="${formatNumber(row.plot_dec, 8)} deg">${formatDecSexagesimal(row.plot_dec)}</td>
             <td>${escapeHtml(row.origin || row.moca_pid || "")}</td>
@@ -3273,8 +3273,8 @@ function hoverText(row) {
     `<b>Data release:</b> ${escapeHtml(row.data_release || "N/A")}`,
     `<b>Airmass:</b> ${row.airmass == null ? "N/A" : formatNumber(row.airmass, 3)}`,
     `<b>Epoch:</b> ${formatNumber(row.measurement_epoch_yr, 5)} yr`,
-    `<b>R.A. offset:</b> ${formatNumber(row.rel_ra, 2)} +/- ${formatNumber(row.ra_unc_mas, 2)} mas`,
-    `<b>Decl. offset:</b> ${formatNumber(row.rel_dec, 2)} +/- ${formatNumber(row.dec_unc_mas, 2)} mas`,
+    `<b>R.A. offset:</b> ${formatNumber(row.rel_ra, 2)} ± ${formatNumber(row.ra_unc_mas, 2)} mas`,
+    `<b>Decl. offset:</b> ${formatNumber(row.rel_dec, 2)} ± ${formatNumber(row.dec_unc_mas, 2)} mas`,
     `<b>R.A.:</b> ${formatRaSexagesimal(row.plot_ra)} (${formatNumber(row.plot_ra, 8)} deg)`,
     `<b>Decl.:</b> ${formatDecSexagesimal(row.plot_dec)} (${formatNumber(row.plot_dec, 8)} deg)`,
     `<b>Reference:</b> ${escapeHtml(row.moca_pid || "N/A")}`,
@@ -3308,8 +3308,8 @@ function fittedReferenceHoverText(row, isRa) {
     `<b>Fit:</b> ${escapeHtml(row.fitMeta || row.fitLabel || "fit")}`,
     `<b>Epoch:</b> ${formatNumber(row.plot_epoch_abs, 5)} yr`,
     `<b>${isRa ? "R.A." : "Decl."} offset:</b> ${formatNumber(isRa ? row.rel_ra : row.rel_dec, 2)} mas`,
-    `<b>Fitted R.A.:</b> ${formatRaSexagesimal(row.plot_ra)} (${formatNumber(row.plot_ra, 8)} deg) +/- ${formatNumber(row.posRaUnc, 2)} mas`,
-    `<b>Fitted Decl.:</b> ${formatDecSexagesimal(row.plot_dec)} (${formatNumber(row.plot_dec, 8)} deg) +/- ${formatNumber(row.posDecUnc, 2)} mas`,
+    `<b>Fitted R.A.:</b> ${formatRaSexagesimal(row.plot_ra)} (${formatNumber(row.plot_ra, 8)} deg) ± ${formatNumber(row.posRaUnc, 2)} mas`,
+    `<b>Fitted Decl.:</b> ${formatDecSexagesimal(row.plot_dec)} (${formatNumber(row.plot_dec, 8)} deg) ± ${formatNumber(row.posDecUnc, 2)} mas`,
   ].join("<br>");
 }
 
@@ -3668,7 +3668,7 @@ function normalizedMocaOid(oid) {
 function formatValueError(value, error, unit) {
   if (!finite(value)) return "N/A";
   if (!finite(error) || Number(error) <= 0) return `${formatNumber(value, 2)} ${unit}`;
-  return `${formatNumber(value, 2)} +/- ${formatNumber(error, 2)} ${unit}`;
+  return `${formatNumber(value, 2)} ± ${formatNumber(error, 2)} ${unit}`;
 }
 
 function formatValueErrorSymbol(value, error, unit) {

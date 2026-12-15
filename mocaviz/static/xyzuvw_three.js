@@ -1,7 +1,9 @@
+import {threeMotion} from "/design/three-motion.mjs";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 
+const motion = threeMotion();
 const xuvThreeDualMode = document.body?.classList.contains("xyzuvw-three-dual-page");
 const xuvThreeDualPanelDefs = [
   { key: "xyz", label: "XYZ", axes: ["x", "y", "z"] },
@@ -78,7 +80,6 @@ const xuvState = {
   aidSearchTimer: null,
   cameraInitialized: false,
   lastCameraAxes: "",
-  pointerDown: null,
   selectionMarkerRadius: 7,
   threeUnavailable: false,
   threePanels: [],
@@ -109,6 +110,21 @@ const xuvAppBaseUrl = new URL("../", import.meta.url).toString();
 document.addEventListener("DOMContentLoaded", initXyzuvwThree);
 document.addEventListener("scatter-symbol-size-change", applyXyzuvwThreeSymbolScale);
 
+window.addEventListener("moca-appearance",()=>{
+  forEachThreePanel(()=>{
+    const p=xuvState.three;
+    if(!p?.pointTexture)return;
+    const old=p.pointTexture;
+    p.pointTexture=createPointTexture();
+    p.dataGroup?.traverse(child=>{
+      if(child.material?.map!==old)return;
+      child.material.map=p.pointTexture;
+      child.material.size=xuvMemberPointSize*(window.mocaAppearance?.plot?.size||1)*xyzuvwSymbolScale();
+      child.material.needsUpdate=true;
+    });
+    old.dispose();
+  });
+});
 function xyzuvwSymbolScale() {
   return window.ScatterSymbolSize?.getScale?.() || 1;
 }
@@ -262,10 +278,7 @@ function setupThreePanel(panelDef) {
   container.appendChild(labelRenderer.domElement);
 
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.075;
   controls.enablePan = true;
-  controls.enableRotate = true;
   controls.enableZoom = true;
   controls.rotateSpeed = 0.48;
   controls.zoomSpeed = 1.08;
@@ -321,12 +334,7 @@ function setupThreePanel(panelDef) {
   };
   panel.raycaster.params.Points.threshold = 5;
 
-  renderer.domElement.addEventListener("pointerdown", (event) => {
-    withThreePanel(panel, () => {
-      xuvState.pointerDown = { x: event.clientX, y: event.clientY, button: event.button, panelKey: panel.key };
-    });
-  });
-  renderer.domElement.addEventListener("pointerup", (event) => withThreePanel(panel, () => onThreePointerUp(event)));
+  motion.bind(panel, event => withThreePanel(panel, () => onThreePointerUp(event)));
   renderer.domElement.addEventListener("pointermove", (event) => withThreePanel(panel, () => onThreePointerMove(event)));
   renderer.domElement.addEventListener("pointerleave", () => withThreePanel(panel, hideThreeTooltip));
   renderer.domElement.addEventListener("contextmenu", (event) => event.preventDefault());
@@ -389,7 +397,6 @@ function animateThree() {
     withThreePanel(panel, () => {
       const { scene, camera, renderer, labelRenderer, controls } = panel;
       if (!scene || !camera || !renderer) return;
-      controls.update();
       updateGalaxyBackground();
       updateCameraTargetMarker();
       renderer.render(scene, camera);
@@ -821,7 +828,7 @@ function addMemberObjects(rows, colormap) {
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     const material = new THREE.PointsMaterial({
       color: colormap[aid] || "#777777",
-      size: xuvMemberPointSize,
+      size: xuvMemberPointSize * (window.mocaAppearance?.plot?.size || 1),
       sizeAttenuation: false,
       map: xuvState.three.pointTexture,
       alphaTest: 0.28,
@@ -829,7 +836,7 @@ function addMemberObjects(rows, colormap) {
       opacity: xuvDataPointOpacity,
       depthWrite: false,
     });
-    window.ScatterSymbolSize?.registerThreeMaterial?.(material, xuvMemberPointSize);
+    window.ScatterSymbolSize?.registerThreeMaterial?.(material, xuvMemberPointSize * (window.mocaAppearance?.plot?.size || 1));
     if (xuvState.three.renderer?.domElement) {
       xuvState.three.renderer.domElement.dataset.scatterSymbolSize = String(material.size);
     }
@@ -1446,30 +1453,24 @@ function fitThreeCamera(bounds, force = false) {
   const radius = Math.max(20, bounds.radius || 500);
   const distance = Math.max(500, radius * 1.65);
   const direction = new THREE.Vector3(1.25, -1.55, 0.9).normalize();
+  controls.maxDistance=Math.max(distance,radius/Math.sin(Math.atan(Math.min(1,camera.aspect)*Math.tan(camera.fov*Math.PI/360))));
   camera.up.set(0, 0, 1);
   camera.position.copy(center.clone().add(direction.multiplyScalar(distance)));
   camera.near = Math.max(0.1, distance / 10000);
   camera.far = Math.max(20000, distance * 12);
   camera.updateProjectionMatrix();
   controls.target.copy(center);
-  controls.update();
+  panel.orient();
   panel.cameraInitialized = true;
   panel.lastCameraAxes = axesKey;
 }
 
 function onThreePointerUp(event) {
-  if (!xuvState.pointerDown) return;
-  const pointerDown = xuvState.pointerDown;
-  const dx = event.clientX - xuvState.pointerDown.x;
-  const dy = event.clientY - xuvState.pointerDown.y;
-  xuvState.pointerDown = null;
-  if (pointerDown.panelKey !== xuvState.three?.key) return;
-  if (Math.hypot(dx, dy) > 4) return;
-  if (pointerDown.button === 2 && event.button === 2) {
+  if (event.button === 2) {
     centerCameraOnPickedPoint(event);
     return;
   }
-  if (pointerDown.button !== 0 || event.button !== 0) return;
+  if (event.button !== 0) return;
   const hit = pickThreePoint(event);
   if (!hit) {
     xuvState.selectedRows = [];
@@ -1580,6 +1581,19 @@ function createPointTexture() {
   gradient.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, size, size);
+  const style=window.mocaAppearance?.plot;
+  if(style){
+    const r=center*.81;
+    ctx.clearRect(0,0,size,size);
+    ctx.fillStyle=ctx.strokeStyle='#fff';
+    ctx.lineWidth=18;
+    ctx.beginPath();
+    if(style.symbol==='square')ctx.rect(center-r,center-r,2*r,2*r);
+    else if(style.symbol==='cross'){ctx.rect(0,center-14,size,28);ctx.rect(center-14,0,28,size);}
+    else if(style.symbol==='diamond'){ctx.moveTo(center,0);ctx.lineTo(size,center);ctx.lineTo(center,size);ctx.lineTo(0,center);ctx.closePath();}
+    else ctx.arc(center,center,r,0,Math.PI*2);
+    if(style.symbol==='circle-open')ctx.stroke();else ctx.fill();
+  }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -2486,6 +2500,7 @@ function buildFrozenSceneSnapshot() {
   const slug = `mocadb_${xuvThreeDualMode ? "xyz_dual" : "xyz"}_frozen_scene_${frozenDateStamp()}`;
   return jsonClean({
     version: 1,
+    motion: motion.snapshot(),
     title: xuvThreeDualMode ? "MOCAdb Dual XYZ/UVW Frozen Scene" : "MOCAdb Spatial-Kinematic Frozen Scene",
     slug,
     exportedAt: new Date().toISOString(),
@@ -2621,14 +2636,17 @@ function frozenTableRow(row, axes) {
 async function buildFrozenStandaloneHtml(snapshot) {
   const [
     styleSource,
-    viewerSource,
+    viewerSource, motionSource, orbitSource, flagsSource,
     threeSource,
     controlsSource,
     css2dSource,
     galaxyDataUrl,
   ] = await Promise.all([
     fetchFrozenAssetText("static/styles.css"),
-    fetchFrozenAssetText("static/xyzuvw_frozen_scene.js?v=rv-highlight-20260923a"),
+    fetchFrozenAssetText("static/xyzuvw_frozen_scene.js"),
+    fetchFrozenAssetText("design/three-motion.mjs"),
+    fetchFrozenAssetText("design/orbit.mjs"),
+    fetchFrozenAssetText("design/rotation-controls.mjs"),
     fetchFrozenAssetText("static/vendor/three/three.module.min.js"),
     fetchFrozenAssetText("static/vendor/three/controls/OrbitControls.js"),
     fetchFrozenAssetText("static/vendor/three/renderers/CSS2DRenderer.js"),
@@ -2637,6 +2655,10 @@ async function buildFrozenStandaloneHtml(snapshot) {
   const embeddedSnapshot = { ...snapshot, galaxyAsset: galaxyDataUrl };
   const importMap = {
     imports: {
+      "moca-motion": javascriptDataUrl(motionSource.replace("'./orbit.mjs'", "'moca-orbit'")
+        .replace("'./rotation-controls.mjs'", "'moca-flags'")),
+      "moca-orbit": javascriptDataUrl(orbitSource),
+      "moca-flags": javascriptDataUrl(flagsSource),
       three: javascriptDataUrl(threeSource),
       "three/addons/controls/OrbitControls.js": javascriptDataUrl(controlsSource),
       "three/addons/renderers/CSS2DRenderer.js": javascriptDataUrl(css2dSource),
@@ -2674,7 +2696,11 @@ function frozenSceneHtml(snapshot, assets = {}) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(snapshot.title)}</title>
-  <style>${styleSafeText(assets.styleSource || "")}</style>
+  <style>${styleSafeText(assets.styleSource || "")}
+    .mv-orbit{position:absolute;top:8px;left:10px;z-index:6;display:flex;gap:12px;flex-wrap:wrap;
+      background:white;color:#163654;padding:7px 10px;border-radius:8px;font-size:13px}
+    .mv-orbit label{display:inline-flex;align-items:center;gap:4px}
+  </style>
   <script type="importmap">${scriptSafeText(JSON.stringify(assets.importMap || { imports: {} }))}</script>
 </head>
 <body class="xyzuvw-page xyzuvw-three-page xyzuvw-frozen-page${dualClass}">

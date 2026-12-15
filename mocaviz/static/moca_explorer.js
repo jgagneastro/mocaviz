@@ -557,11 +557,14 @@ function clearPlotSelectionEventListeners() {
 function bindPlotSelectionEvents() {
   const plot = mexEl["mex-plot"];
   clearPlotSelectionEventListeners();
-  plot.on?.("plotly_click", (event) => {
+  const select = (event) => {
     const oids = selectedOidsFromEventPoints(event?.points || []);
-    if (!oids.length) return;
-    applyMocaExplorerSelection(oids.slice(0, 1), event?.event || null, "click");
+    if (oids.length) applyMocaExplorerSelection(oids.slice(0, 1), event?.event || null, "click");
+  };
+  plot.on?.("plotly_click", (event) => {
+    if (!plot.mocaOrbitPick?.(event)) select(event);
   });
+  plot.onMocaPick = select;
   plot.on?.("plotly_selected", (event) => {
     const spec = mexViewSpecs[mexState.activeView] || mexViewSpecs.cmd;
     if (spec.type === "3d") return;

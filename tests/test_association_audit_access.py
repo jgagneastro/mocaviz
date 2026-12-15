@@ -34,7 +34,7 @@ class AssociationAuditAccessTests(unittest.TestCase):
             self.assertNotIn(b'/association-audit',result.data)
         self.assertNotIn(b'/association-audit',self.client.get('/', headers=headers(password='wrong'),buffered=True).data)
         for url in ('/','/js/'):
-            private = self.client.get(url,headers=headers('collaborators'))
+            private = self.client.get(url+'?interface=classic',headers=headers('collaborators'))
             self.assertIn(b'href="/association-audit"', private.data)
             self.assertEqual(private.headers['Cache-Control'],'no-store')
 

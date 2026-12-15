@@ -46,7 +46,7 @@ sin_dec_pol = np.sin(np.radians(dec_pol))
 cos_dec_pol = np.cos(np.radians(dec_pol))
 
 #Main BANYAN_SIGMA routine
-def membership_probability(stars_data=None,column_names=None,hypotheses=None,ln_priors=None,ntargets_max=1e7,ra=None,dec=None,pmra=None,pmdec=None,epmra=None,epmdec=None,dist=None,edist=None,rv=None,erv=None,psira=None,psidec=None,epsira=None,epsidec=None,plx=None,eplx=None,constraint_dist_per_hyp=None,constraint_edist_per_hyp=None,restrained_distance_range=None,unit_priors=False,lnp_only=False,no_xyz=False,use_rv=None,use_dist=None,use_plx=None,use_psi=None,custom_models=None):
+def membership_probability(stars_data=None,column_names=None,hypotheses=None,ln_priors=None,ntargets_max=1e7,ra=None,dec=None,pmra=None,pmdec=None,epmra=None,epmdec=None,dist=None,edist=None,rv=None,erv=None,psira=None,psidec=None,epsira=None,epsidec=None,plx=None,eplx=None,constraint_dist_per_hyp=None,constraint_edist_per_hyp=None,restrained_distance_range=None,unit_priors=False,lnp_only=False,no_xyz=False,use_rv=None,use_dist=None,use_plx=None,use_psi=None,custom_models=None,studio=False):
 
 	#Automatically detect Astropy Tables and transform them to pandas dataframes
 	if stars_data is not None:
@@ -277,6 +277,10 @@ def membership_probability(stars_data=None,column_names=None,hypotheses=None,ln_
 		parameters_str['LN_PRIOR'] = 0.
 
 	#Determine whether a trigonometric distance or a per-hypothesis distance constraint was set
+	if studio:
+		from mocaviz.banyan_studio import evaluate
+		return evaluate(data_table, parameters_str, hypotheses, restrained_distance_range)
+
 	if constraint_dist_per_hyp is not None:
 		distance_is_set = (np.isfinite(data_table['DIST']) | np.isfinite(np.nansum(dist_per_hyp_arr,axis=1)))
 	else:
@@ -686,11 +690,11 @@ def banyan_sigma_solve_multivar(ra,dec,pmra,pmdec,pmra_error,pmdec_error,precisi
 			raise ValueError('The dimensions of psira, psidec, psira_error or psidec_error do not agree with those of ra, etc. They must all be numpy arrays of the same length.')
 
 	#Check that center_vec is a 6-elements array
-	if np.shape(center_vec) != (6,):
+	if np.shape(center_vec) not in ((6,), (num_stars,6)):
 		raise ValueError('center_vec must be a 6-elements numpy array.')
 
 	#Check that precision_matrix is a 6x6 matrix
-	if np.shape(precision_matrix) != (6, 6):
+	if np.shape(precision_matrix) not in ((6,6), (num_stars,6,6)):
 		raise ValueError('precision_matrix must be a 6x6-elements numpy array.')
 
 	#Compute Galactic coordinates
@@ -745,7 +749,7 @@ def banyan_sigma_solve_multivar(ra,dec,pmra,pmdec,pmra_error,pmdec_error,precisi
 		PHI_vector = np.concatenate((zero_vector,varphi_vector),axis=1)
 
 	#tau is defined in Gagne et al. (2017, ApJS, X, Y, equation 5)
-	TAU_vector = np.repeat(center_vec.reshape(1,6),num_stars,axis=0)
+	TAU_vector = np.broadcast_to(center_vec,(num_stars,6)).copy()
 	if psira is not None:
 		TAU_vector += PHI_vector
 
@@ -778,7 +782,7 @@ def banyan_sigma_solve_multivar(ra,dec,pmra,pmdec,pmra_error,pmdec_error,precisi
 	#Calculate the determinant of the precision matrix unless it is given as a parameter
 	if precision_matrix_determinant is None:
 		precision_matrix_determinant = np.linalg.det(precision_matrix)
-	if precision_matrix_determinant <= 0:
+	if np.any(precision_matrix_determinant <= 0):
 		raise ValueError('The determinant of the precision matrix bust be positive and non-zero !')
 
 	#Calculate optimal distance and radial velocity
@@ -809,9 +813,9 @@ def banyan_sigma_solve_multivar(ra,dec,pmra,pmdec,pmra_error,pmdec_error,precisi
 
 	#Determine by how much the diagonal of the covariance matrix must be inflated to account for the measurement errors
 	covariance_matrix = np.linalg.inv(precision_matrix)
-	covariance_diagonal = np.diag(covariance_matrix)
+	covariance_diagonal = np.diagonal(covariance_matrix,axis1=-2,axis2=-1)
 	inflation_array = np.array([EX,EY,EZ,EU,EV,EW]).transpose()
-	inflation_factors = 1.0 + inflation_array**2/np.repeat(covariance_diagonal.reshape(1,6),num_stars,axis=0)
+	inflation_factors = 1.0 + inflation_array**2/covariance_diagonal
 
 	#Calculate how much the determinant of the covariance matrices must be inflated
 	inflation_covariance_determinant = np.exp(np.sum(np.log(inflation_factors),axis=1))
@@ -1059,6 +1063,7 @@ def matrix_vector_set_product(A,v):
 	return w
 
 def scalar_set_product_multivariate(u,v,metric):
+	if metric.ndim==3: return scalar_set_product_multivariate_variablemetric(u,v,metric)
 	"""
 	Performs scalar multiplication in a non-Euclidian metric u#(metric)#v. Both u and v are sets of N vectors. This function is more performant than looping over the N vectors if N is much larger than the vector dimension D. In IDL this function is called inner_product_multi.
 
@@ -1115,6 +1120,7 @@ def scalar_set_product_multivariate_variablemetric(u,v,metric):
 	return w
 
 def matrix_set_inflation(A,v):
+	if A.ndim==3: return v[:,:,None]*(A*v[:,None,:])
 	"""
 	Performs the inflation of the diagonal of a single matrix A with set of factors v. This is the equivalent of v#A#v.
 

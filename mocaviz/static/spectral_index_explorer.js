@@ -899,8 +899,10 @@ function spectralIndexLayout(processed, calculation) {
       if (finite(y1)) yValues.push(y1 / processed.scale);
     }
   }
-  const xRange = numericRange(xValues, 0.04);
-  const yRange = numericRange(yValues, 0.1);
+  const passbands=bands.flatMap(b=>[Number(b.wavelength_start)*1e-4,Number(b.wavelength_end)*1e-4]).filter(Number.isFinite);
+  const xRange = numericRange(passbands.length ? passbands : xValues, passbands.length ? 0.26 : 0.04);
+  const inWindow=processed.points.filter(p=>p.lam>=xRange[0]&&p.lam<=xRange[1]).map(p=>p.y);
+  const yRange = numericRange(inWindow.length ? inWindow.concat(yValues.slice(processed.points.length)) : yValues, 0.1);
   return {
     paper_bgcolor: "#eeeeef",
     plot_bgcolor: "#ffffff",

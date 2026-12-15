@@ -5650,7 +5650,7 @@ function measurementText(measurement) {
   if (!measurement) return "";
   const parts = [formatCell(measurement.value)];
   const error = numericValue(measurement.error);
-  if (Number.isFinite(error)) parts.push("+/-", formatCell(error));
+  if (Number.isFinite(error)) parts.push("±", formatCell(error));
   const unit = String(measurement.unit || "").trim();
   if (unit) parts.push(unit);
   return parts.filter((part) => part !== "").join(" ");

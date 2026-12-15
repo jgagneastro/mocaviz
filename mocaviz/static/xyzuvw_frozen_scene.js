@@ -1,8 +1,10 @@
+import {threeMotion} from "moca-motion";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 
 const sceneData = window.MOCAVIZ_FROZEN_XYZ_SCENE || {};
+const motion = threeMotion(sceneData.motion);
 const frozenState = {
   panels: [],
   hiddenAids: new Set(sceneData.hiddenAids || []),
@@ -61,8 +63,6 @@ function setupFrozenPanel(panelData) {
   container.appendChild(labelRenderer.domElement);
 
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.075;
   controls.rotateSpeed = 0.48;
   controls.zoomSpeed = 1.08;
   controls.panSpeed = 0.62;
@@ -74,6 +74,7 @@ function setupFrozenPanel(panelData) {
   };
   if ("zoomToCursor" in controls) controls.zoomToCursor = false;
   controls.target.fromArray(panelData.camera?.target || panelData.bounds?.center || [0, 0, 0]);
+  controls.maxDistance=Math.max(camera.position.distanceTo(controls.target),(panelData.bounds?.radius||0)*3);
 
   const ambient = new THREE.AmbientLight(0xffffff, 0.62);
   const key = new THREE.DirectionalLight(0xffffff, 1.25);
@@ -100,7 +101,6 @@ function setupFrozenPanel(panelData) {
     pickObjects: [],
     raycaster: new THREE.Raycaster(),
     pointer: new THREE.Vector2(),
-    pointerDown: null,
     pointTexture: createPointTexture(),
     galaxyMesh: null,
     isVisible: true,
@@ -122,10 +122,8 @@ function setupFrozenPanel(panelData) {
   }
   applyLegendVisibility();
 
-  renderer.domElement.addEventListener("pointerdown", (event) => {
-    panel.pointerDown = { x: event.clientX, y: event.clientY, button: event.button };
-  });
-  renderer.domElement.addEventListener("pointerup", (event) => onPointerUp(panel, event));
+  controls.update();
+  motion.bind(panel, event => onPointerUp(panel, event));
   renderer.domElement.addEventListener("pointermove", (event) => onPointerMove(panel, event));
   renderer.domElement.addEventListener("pointerleave", () => hideTooltip(panel));
   renderer.domElement.addEventListener("contextmenu", (event) => event.preventDefault());
@@ -164,7 +162,6 @@ function animateFrozenScene() {
   if (document.hidden) return;
   frozenState.panels.forEach((panel) => {
     if (!panel.isVisible) return;
-    panel.controls.update();
     updateGalaxyBackground(panel);
     panel.renderer.render(panel.scene, panel.camera);
     panel.labelRenderer.render(panel.scene, panel.camera);
@@ -612,15 +609,11 @@ function applyLegendVisibility() {
 }
 
 function onPointerUp(panel, event) {
-  const pointerDown = panel.pointerDown;
-  panel.pointerDown = null;
-  if (!pointerDown) return;
-  if (Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) > 4) return;
-  if (pointerDown.button === 2 && event.button === 2) {
+  if (event.button === 2) {
     centerCameraOnPickedPoint(panel, event);
     return;
   }
-  if (pointerDown.button !== 0 || event.button !== 0) return;
+  if (event.button !== 0) return;
   const hit = pickPoint(panel, event);
   if (!hit) {
     frozenState.selectedOid = "";
@@ -842,6 +835,19 @@ function createPointTexture() {
   gradient.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, size, size);
+  const style=window.mocaAppearance?.plot;
+  if(style){
+    const r=center*.81;
+    ctx.clearRect(0,0,size,size);
+    ctx.fillStyle=ctx.strokeStyle='#fff';
+    ctx.lineWidth=18;
+    ctx.beginPath();
+    if(style.symbol==='square')ctx.rect(center-r,center-r,2*r,2*r);
+    else if(style.symbol==='cross'){ctx.rect(0,center-14,size,28);ctx.rect(center-14,0,28,size);}
+    else if(style.symbol==='diamond'){ctx.moveTo(center,0);ctx.lineTo(size,center);ctx.lineTo(center,size);ctx.lineTo(0,center);ctx.closePath();}
+    else ctx.arc(center,center,r,0,Math.PI*2);
+    if(style.symbol==='circle-open')ctx.stroke();else ctx.fill();
+  }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.minFilter = THREE.LinearMipmapLinearFilter;

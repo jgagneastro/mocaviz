@@ -1,598 +1,332 @@
-const ghNatureColors = {
-  "moving group": "#0072B2",
-  "association": "#009E73",
-  "cluster": "#CC79A7",
-  "complex": "#6B5B95",
-  "collection": "#8A7F2D",
-  "stream": "#56B4E9",
-  "": "#7C7682",
+import {buildBranches, pathTo} from "./Branches.mjs";
+import {chart, colour} from "./Sunburst.mjs";
+
+const language = document.documentElement.lang;
+const fr = language === "fr";
+const t = (en,french) => fr ? french : en;
+const all = t("All groups","Tous les groupes");
+const number = n => n.toLocaleString(language);
+const $ = id => document.getElementById("gh-"+id);
+const input = $("aid-search");
+const trail = document.querySelector(".branch-trail");
+const centre = document.querySelector(".branch-centre");
+const canvas = $("plot").querySelector("canvas");
+const base = new URL("../",import.meta.url);
+const site = "https://mocadb.ca/"+language;
+const rootId = "ALL";
+const clean = s => String(s ?? "").trim();
+const normalize = s => clean(s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
+  .replace(/β/g,"beta").replace(/α/g,"alpha").replace(/γ/g,"gamma").replace(/[\s._-]+/g,"");
+const aid = row => clean(row.original_aid || row.aid || row.id);
+const distance = row => row.avg_dist!=null && Number.isFinite(+row.avg_dist)
+  ? (+row.avg_dist).toLocaleString(language,{maximumFractionDigits:1})+" pc" : "";
+const age = row => row.age_myr ? String(row.age_myr).replaceAll("+/-","±")+" "+t("Myr","Ma") : "";
+const element = (tag,text) => {
+  const e = document.createElement(tag);
+  if (text!=null) e.textContent = text;
+  return e;
 };
-
-const ghState = {
-  rows: [],
-  rowById: new Map(),
-  rowByAid: new Map(),
-  options: [],
-  directChildren: {},
-  descendants: {},
-  selectedAid: "ALL",
-  centerAid: "ALL",
-  payload: null,
-  loadToken: 0,
-  nativeClickBound: false,
-};
-
-const ghEl = {};
-
-document.addEventListener("DOMContentLoaded", initGroupHierarchy);
-
-const ghAppBaseUrl = (() => {
-  const scriptUrl = document.currentScript?.src;
-  if (scriptUrl) return new URL("../", scriptUrl).toString();
-  const path = window.location.pathname.endsWith("/") ? window.location.pathname : `${window.location.pathname}/`;
-  return new URL(path, window.location.origin).toString();
-})();
-
-function ghAppUrl(path) {
-  const normalized = String(path || "").replace(/^\/+/, "");
-  return new URL(normalized, ghAppBaseUrl).toString();
+function button(label,fn) {
+  const e = element("button",label);
+  e.type = "button";
+  e.onclick = fn;
+  return e;
 }
-
-async function initGroupHierarchy() {
-  collectGroupHierarchyElements();
-  renderGroupHierarchyLegend();
-  bindGroupHierarchyControls();
-  readGroupHierarchyUrlState();
-  renderGroupHierarchyEmpty();
-  await loadGroupHierarchyCatalog();
-}
-
-function collectGroupHierarchyElements() {
-  [
-    "gh-status",
-    "gh-aid-search",
-    "gh-aid-options",
-    "gh-center",
-    "gh-root",
-    "gh-selected-summary",
-    "gh-branch-stats",
-    "gh-color-legend",
-    "gh-reload",
-    "gh-clear-cache",
-    "gh-clear-cache-status",
-    "gh-link-list",
-    "gh-plot",
-    "gh-plot-loader",
-    "gh-summary",
-    "gh-hint",
-    "gh-report-link",
-    "gh-xyz-link",
-    "gh-members-link",
-    "gh-detail-title",
-    "gh-detail-subtitle",
-    "gh-details",
-  ].forEach((id) => {
-    ghEl[id] = document.getElementById(id);
+let catalog, path = [];
+const diagram = chart(canvas,document.querySelector(".branch-tip"),centre,
+  document.querySelector(".branch-motion"),select,slice=>{
+    const row = record(slice.path);
+    return [[slice.node.id,row.name].filter(Boolean).join(" · "),
+      [age(row),distance(row)].filter(Boolean).join(" · "),row.alternate_names?.slice(0,100)].filter(Boolean).join("\n");
   });
-}
 
-function bindGroupHierarchyControls() {
-  ghEl["gh-center"].addEventListener("click", () => {
-    const aid = resolveGroupHierarchyInput(ghEl["gh-aid-search"].value);
-    if (aid) selectGroupHierarchyAid(aid, { center: true });
+// The catalogue can contain several display IDs for one group (overlap or
+// different parents). Keep the metadata per edge but draw the physical IDs.
+function build(data) {
+  const records = new Map(), byId = new Map(), edges = new Map();
+  for (const r of data.rows) {
+    const id = aid(r);
+    byId.set(r.id,r);
+    if (!records.has(id) || records.get(id).synthetic) records.set(id,r);
+  }
+  const groups = [], links = [], indices = new Map();
+  for (const [id,row] of records) {
+    if (id===rootId) continue;
+    indices.set(id,groups.length);
+    groups.push([id,row.name||"",row.physical_nature||"",+row.suboptimal_grouping]);
+  }
+  for (const row of data.rows) {
+    const id = aid(row), parent = row.parent_id;
+    if (!indices.has(parent) || !indices.has(id) || parent===id) continue;
+    const key = parent+"\0"+id;
+    if (edges.has(key)) continue;
+    edges.set(key,row);
+    links.push([indices.get(parent),indices.get(id),+row.partial_subgroup_overlap | (+row.complete_parent_overlap<<1)]);
+  }
+  const {nodes,roots} = buildBranches({groups,links});
+  if (!roots.length) throw Error(t("No hierarchy available.","Aucune hiérarchie disponible."));
+  const lookup = new Map();
+  for (const node of nodes) {
+    const row = records.get(node.id);
+    node.search = normalize([node.id,node.name,row.alternate_names].join(" "));
+    lookup.set(node.id.toLowerCase(),node);
+  }
+  return {nodes,roots,lookup,records,byId,edges,descendants:data.descendants||{}};
+}
+function record(chain) {
+  if (!chain.length) return catalog.records.get(rootId);
+  const id = chain.at(-1).id;
+  return catalog.edges.get(chain.at(-2)?.id+"\0"+id) || catalog.records.get(id);
+}
+function pathFor(value,route="") {
+  if (clean(value).toUpperCase()===rootId) return [];
+  const row = catalog.byId.get(value);
+  const group = catalog.lookup.get((row ? aid(row) : value).toLowerCase());
+  if (!group) return null;
+  if (route) {
+    const chain = route.split("/").map(id=>catalog.lookup.get(id.toLowerCase()));
+    if (chain.at(-1)===group && chain.every((n,i)=>n && (i ? n.parents.has(chain[i-1]) : !n.parents.size))) return chain;
+  }
+  const parent = row && catalog.lookup.get(clean(row.parent_id).toLowerCase());
+  return parent && group.parents.has(parent) ? [...pathTo(parent),group] : pathTo(group);
+}
+function readPath() {
+  const p = new URLSearchParams(location.search);
+  return pathFor(p.get("node") || p.get("asso") || p.get("aid") || p.get("moca_aid") || rootId,p.get("path"))
+    || (p.get("asso") && pathFor(p.get("asso"))) || [];
+}
+function sync(row) {
+  const u = new URL(location.href);
+  for (const k of ["node","asso","aid","moca_aid","path"]) u.searchParams.delete(k);
+  if (path.length) {
+    u.searchParams.set("asso",aid(row));
+    if (row.id!==aid(row)) u.searchParams.set("node",row.id);
+    if (path.length>1) u.searchParams.set("path",path.map(n=>n.id).join("/"));
+  }
+  history.replaceState(history.state,"",u);
+}
+function search() {
+  if (!catalog) return;
+  const term = normalize(input.value);
+  const direct = pathFor(clean(input.value));
+  if (direct) return select(direct);
+  const hit = term && catalog.nodes.find(n=>normalize(n.id)===term) ||
+    term && catalog.nodes.find(n=>n.search.includes(term));
+  if (hit) return select(pathTo(hit));
+  input.setCustomValidity(t("Choose an association from the list.","Choisissez une association dans la liste."));
+  input.reportValidity();
+}
+function breadcrumbs() {
+  trail.replaceChildren(button(all,()=>select([])));
+  path.forEach((n,i)=>{
+    const separator = element("span","›");
+    separator.setAttribute("aria-hidden","true");
+    trail.append(separator,button(n.id,()=>select(path.slice(0,i+1))));
   });
-  ghEl["gh-aid-search"].addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      const aid = resolveGroupHierarchyInput(ghEl["gh-aid-search"].value);
-      if (aid) selectGroupHierarchyAid(aid, { center: true });
+  trail.lastElementChild.setAttribute("aria-current","location");
+  const group = path.at(-1);
+  centre.replaceChildren(element("strong",group?.id || number(catalog.nodes.length)),
+    element("span",group ? t("Go up","Remonter") : t("groups","groupes")));
+  centre.disabled = !group;
+  centre.onclick = ()=>select(path.slice(0,-1));
+}
+function list(items,ancestors,leaf) {
+  const target = $("groups");
+  const fragment = document.createDocumentFragment();
+  for (const [i,n] of items.entries()) {
+    const b = button("",()=>select([...ancestors,n]));
+    b.style.setProperty("--branch",colour(i));
+    b.title = [n.id,n.name].filter(Boolean).join(" · ");
+    b.append(element("strong",n.id),element("span",n.name || window.mocaText(n.type)));
+    if (n.children.length) b.append(element("small",number(n.children.length)));
+    if (leaf===n) b.setAttribute("aria-current","true");
+    b.onpointerenter = b.onfocus = ()=>diagram.highlight(n);
+    b.onpointerleave = b.onblur = ()=>diagram.highlight(null);
+    fragment.append(b);
+  }
+  target.replaceChildren(fragment);
+  target.scrollTop = 0;
+}
+function select(next,animate=true) {
+  path = next;
+  const group = path.at(-1), leaf = group && !group.children.length ? group : null;
+  const ancestors = leaf ? path.slice(0,-1) : path;
+  const items = ancestors.at(-1)?.children || catalog.roots;
+  const row = record(path);
+  input.setCustomValidity("");
+  input.value = group?.id || "";
+  breadcrumbs();
+  diagram.render(items,ancestors,leaf,animate);
+  list(items,ancestors,leaf);
+  renderInfo(row,group,items,leaf);
+  sync(row);
+}
+function renderInfo(row,group,items,leaf) {
+  const id = group?.id || rootId;
+  const children = group ? group.children : catalog.roots;
+  const descendants = group ? catalog.descendants[id] || [] : [];
+  const ids = group ? Array.from(new Set([id,...descendants])) : [];
+  const title = group ? [id,row.name && row.name!==id && row.name].filter(Boolean).join(" · ") : all;
+  const direct = t("Direct subgroups","Sous-groupes directs");
+  const subtitle = leaf ? t("Related groups","Groupes voisins") : group ? direct : t("Top-level groups","Groupes principaux");
+  const heading = $("list-heading").querySelector(".mv-fold") || $("list-heading");
+  heading.textContent = subtitle+" · "+number(items.length);
+  $("selected-summary").replaceChildren(element("strong",group ? id : all),
+    element("span",group ? row.name : number(catalog.nodes.length)+t(" groups"," groupes")));
+  const stats = [[children.length,direct]];
+  if (group) stats.push([descendants.length,t("Descendants","Descendants")],[ids.length,t("Groups on XYZ map","Groupes sur la carte XYZ")]);
+  $("branch-stats").replaceChildren(...stats.map(([n,name])=>{
+    const div = element("div");
+    div.append(element("strong",number(n)),element("span",name));
+    return div;
+  }));
+  $("parents").replaceChildren();
+  if (group?.parents.size>1) {
+    $("parents").append(element("strong",t("Parents","Groupes parents")));
+    for (const parent of group.parents.keys()) $("parents").append(button(parent.id,()=>select(pathTo(parent))));
+  }
+  $("summary").textContent = group ? title : number(catalog.nodes.length)+t(" groups"," groupes");
+  $("hint").textContent = group ? t("Select the centre to go up one level.","Cliquez au centre pour remonter d’un niveau.")
+    : t("Choose a sector. Wider sectors contain more groups.","Choisissez un secteur. Les secteurs plus larges contiennent plus de groupes.");
+  $("detail-title").textContent = title;
+  $("detail-subtitle").textContent = path.length>1 ? t("Parent group · ","Groupe parent · ")+path.at(-2).id : "";
+  const details = $("details");
+  details.replaceChildren();
+  if (group) {
+    const flags = [];
+    if (+row.partial_subgroup_overlap) flags.push(t("Partial subgroup overlap","Chevauchement partiel"));
+    if (+row.complete_parent_overlap) flags.push(t("Complete parent overlap","Chevauchement complet du groupe parent"));
+    const dl = element("dl");
+    dl.className = "group-hierarchy-fields";
+    const fields = [
+      [t("Other names","Autres noms"),row.alternate_names],
+      [t("Physical nature","Nature physique"),row.physical_nature],
+      [t("Age","Âge"),[age(row),row.age_ref].filter(Boolean).join(" · ")],
+      [t("Average distance","Distance moyenne"),distance(row)],
+      [t("Branch","Branche"),row.branch],
+      [t("Members","Membres"),row.nobj!=null && number(+row.nobj)],
+      [t("Suboptimal grouping","Regroupement sous-optimal"),+row.suboptimal_grouping?t("Yes","Oui"):t("No","Non")],
+      [t("Overlap","Chevauchement"),flags.join(" · ")],
+      [t("Relationship comments","Notes sur la relation"),row.relationship_comments],
+      [t("Comments","Commentaires"),row.comments]
+    ];
+    for (const [label,value] of fields) {
+      if (!value) continue;
+      const field = element("div");
+      field.className = "group-hierarchy-field";
+      field.append(element("dt",label),element("dd",String(value).replaceAll("+/-","±")));
+      dl.append(field);
     }
-  });
-  ghEl["gh-root"].addEventListener("click", () => selectGroupHierarchyAid("ALL", { center: true }));
-  ghEl["gh-reload"].addEventListener("click", () => loadGroupHierarchyCatalog({ clearCache: false }));
-  ghEl["gh-clear-cache"].addEventListener("click", clearGroupHierarchyCache);
-  window.addEventListener("resize", () => {
-    if (ghEl["gh-plot"]) Plotly.Plots.resize(ghEl["gh-plot"]);
-  });
-}
-
-function readGroupHierarchyUrlState() {
-  const params = new URLSearchParams(window.location.search);
-  const aid = cleanAid(params.get("node") || params.get("asso") || params.get("aid") || params.get("moca_aid") || "ALL");
-  ghState.selectedAid = aid || "ALL";
-  ghState.centerAid = ghState.selectedAid;
-  if (ghState.selectedAid !== "ALL") ghEl["gh-aid-search"].value = ghState.selectedAid;
-}
-
-async function loadGroupHierarchyCatalog(options = {}) {
-  const token = ++ghState.loadToken;
-  setGroupHierarchyLoading(true);
-  setGroupHierarchyStatus("Loading association hierarchy", "loading");
-  try {
-    if (options.clearCache) await postGroupHierarchyJson("api/group-hierarchy/cache/clear");
-    const params = groupHierarchyConnectionParams();
-    const payload = await fetchGroupHierarchyJson(`api/group-hierarchy/catalog?${params.toString()}`);
-    if (token !== ghState.loadToken) return;
-    ghState.payload = payload;
-    ghState.rows = Array.isArray(payload.rows) ? payload.rows : [];
-    ghState.directChildren = payload.direct_children || {};
-    ghState.descendants = payload.descendants || {};
-    ghState.options = Array.isArray(payload.options) ? payload.options : [];
-    ghState.rowById = new Map(ghState.rows.map((row) => [String(row.id), row]));
-    ghState.rowByAid = new Map();
-    for (const row of ghState.rows) {
-      const aid = String(row.original_aid || row.aid || row.id || "");
-      if (aid && !ghState.rowByAid.has(aid)) ghState.rowByAid.set(aid, row);
+    details.append(dl);
+  }
+  if (children.length) {
+    const chips = element("div");
+    chips.className = "gh-chip-list";
+    chips.setAttribute("data-raw","");
+    for (const child of children) {
+      const b = button(child.id,()=>select([...path,child]));
+      b.className = "gh-chip";
+      b.title = child.name;
+      chips.append(b);
     }
-    ghState.centerAid = resolveGroupHierarchyNodeId(ghState.centerAid) || "ALL";
-    ghState.selectedAid = resolveGroupHierarchyNodeId(ghState.selectedAid) || ghState.centerAid;
-    populateGroupHierarchyOptions();
-    renderGroupHierarchyPlot();
-    renderGroupHierarchySelection();
-    const meta = payload.meta || {};
-    const cacheText = payload.cache?.hit ? "cache" : `${formatNumber(meta.query_seconds, 1)} s`;
-    setGroupHierarchyStatus(`${ghState.rows.length.toLocaleString()} hierarchy nodes from ${cacheText}`, "");
-  } catch (error) {
-    setGroupHierarchyStatus(error.message || String(error), "error");
-    renderGroupHierarchyEmpty(error.message || "Unable to load association hierarchy.");
-  } finally {
-    setGroupHierarchyLoading(false);
+    details.append(element("strong",direct+" · "+number(children.length)),chips);
   }
+  setLinks(group?.id,ids);
 }
 
-function populateGroupHierarchyOptions() {
-  ghEl["gh-aid-options"].innerHTML = "";
-  for (const option of ghState.options) {
-    const node = document.createElement("option");
-    node.value = option.value;
-    node.label = option.label || option.value;
-    ghEl["gh-aid-options"].appendChild(node);
+function setLinks(id,ids) {
+  const report = $("report-link"), xyz = $("xyz-link"), members = $("members-link");
+  for (const a of [report,xyz,members]) {
+    if (id) a.removeAttribute("aria-disabled");
+    else {
+      a.removeAttribute("href");
+      a.setAttribute("aria-disabled","true");
+    }
   }
+  if (!id) return;
+  report.href = site+"/search/results?"+new URLSearchParams({"search-type":"association","search-query":id});
+  const u = new URL("xyz",base);
+  u.search = new URLSearchParams({lang:language,axes:"xyz",asso:ids.join(","),mtid:"BF,HM,CM"});
+  xyz.href = u.href;
+  const query = "SELECT sam.* FROM summary_all_members sam LEFT JOIN moca_membership_types mmt "+
+    "ON (mmt.moca_mtid=sam.moca_mtid) WHERE sam.moca_aid='"+id.replaceAll("'","''")+
+    "' ORDER BY mmt.level DESC,sam.sptn ASC";
+  members.href = site+"/query?"+new URLSearchParams({query});
 }
 
-function renderGroupHierarchyLegend() {
-  const entries = [
-    ["All associations", "#4A4650"],
-    ["Moving group", ghNatureColors["moving group"]],
-    ["Association", ghNatureColors.association],
-    ["Cluster", ghNatureColors.cluster],
-    ["Complex", ghNatureColors.complex],
-    ["Collection", ghNatureColors.collection],
-    ["Stream", ghNatureColors.stream],
-    ["Unknown type", ghNatureColors[""]],
-    ["Suboptimal grouping", "#A5A0AA"],
-  ];
-  ghEl["gh-color-legend"].innerHTML = entries.map(([label, color]) => `
-    <div class="group-hierarchy-legend-item">
-      <span class="group-hierarchy-legend-swatch" style="background: ${escapeHtml(color)}"></span>
-      <span>${escapeHtml(label)}</span>
-    </div>
-  `).join("");
-}
-
-function renderGroupHierarchyPlot() {
-  if (!ghState.rows.length) {
-    return renderGroupHierarchyEmpty("No association hierarchy rows were returned.");
-  }
-  const rows = ghState.rows;
-  const trace = {
-    type: "sunburst",
-    ids: rows.map((row) => row.id),
-    labels: rows.map((row) => row.label || row.id),
-    parents: rows.map((row) => row.parent_id || ""),
-    customdata: rows.map((row) => row.id),
-    hovertext: rows.map(groupHierarchyHoverText),
-    hoverinfo: "text",
-    hovertemplate: "%{hovertext}<extra></extra>",
-    branchvalues: "remainder",
-    insidetextorientation: "radial",
-    marker: {
-      colors: rows.map(groupHierarchyColor),
-      line: { color: "#ffffff", width: 1 },
-    },
-  };
-  trace.level = groupHierarchyPlotLevel(ghState.centerAid);
-  const layout = {
-    margin: { l: 4, r: 4, t: 4, b: 4 },
-    paper_bgcolor: "#ffffff",
-    plot_bgcolor: "#ffffff",
-    uniformtext: { minsize: 8 },
-    transition: { duration: 520, easing: "cubic-in-out" },
-    uirevision: `group-hierarchy-${ghState.centerAid}`,
-  };
-  const drawPromise = Plotly.react(ghEl["gh-plot"], [trace], layout, groupHierarchyPlotConfig()).then(() => {
-    bindGroupHierarchyPlotEvents();
-    Plotly.Plots.resize(ghEl["gh-plot"]);
+function exportChart() {
+  const png = document.createElement("canvas");
+  png.width = png.height = canvas.width;
+  const ctx = png.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0,0,png.width,png.height);
+  ctx.drawImage(canvas,0,0);
+  const label = path.at(-1)?.id || all;
+  ctx.fillStyle = "#10233e";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "600 "+Math.round(png.width*.035)+"px Inter,system-ui";
+  ctx.fillText(label,png.width/2,png.height/2,png.width*.245);
+  const filename = "mocadb_hierarchy_"+(path.at(-1)?.id || rootId)+".png";
+  png.toBlob(blob=>{
+    if (!blob) return;
+    const a = element("a");
+    a.download = filename;
+    a.href = URL.createObjectURL(blob);
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),10000);
   });
-  updateGroupHierarchySummary();
-  return drawPromise;
 }
 
-function bindGroupHierarchyPlotEvents() {
-  if (!ghState.nativeClickBound) {
-    ghEl["gh-plot"].on("plotly_sunburstclick", handleGroupHierarchySunburstClick);
-    ghState.nativeClickBound = true;
-  }
-}
-
-function groupHierarchyPlotLevel(aid) {
-  const resolved = resolveGroupHierarchyNodeId(aid) || "ALL";
-  return ghState.rowById.has(resolved) ? resolved : "ALL";
-}
-
-function syncGroupHierarchyFromPlotLevel() {
-  const plot = ghEl["gh-plot"];
-  const level = cleanAid(plot?.data?.[0]?.level || plot?._fullData?.[0]?.level || "ALL");
-  const resolved = resolveGroupHierarchyNodeId(level) || "ALL";
-  if (!ghState.rowById.has(resolved)) return;
-  if (resolved === ghState.centerAid && resolved === ghState.selectedAid) return;
-  ghState.centerAid = resolved;
-  ghState.selectedAid = resolved;
-  const row = ghState.rowById.get(resolved);
-  const associationAid = row?.original_aid || row?.aid || resolved;
-  ghEl["gh-aid-search"].value = associationAid === "ALL" ? "" : associationAid;
-  updateGroupHierarchyUrl();
-  updateGroupHierarchySummary();
-  renderGroupHierarchySelection();
-}
-
-function handleGroupHierarchySunburstClick(event) {
-  const nextLevel = cleanAid(event?.nextLevel || "");
-  if (!nextLevel) return;
-  const resolved = resolveGroupHierarchyNodeId(nextLevel);
-  if (!resolved || !ghState.rowById.has(resolved)) return;
-  window.setTimeout(() => {
-    selectGroupHierarchyAid(resolved, { center: true, render: false });
-  }, 820);
-}
-
-function updateGroupHierarchySummary() {
-  const centerRow = ghState.rowById.get(ghState.centerAid);
-  const centered = ghState.centerAid === "ALL" ? "all associations" : (centerRow?.original_aid || centerRow?.aid || ghState.centerAid);
-  ghEl["gh-summary"].textContent = `${ghState.rows.length.toLocaleString()} hierarchy nodes displayed; centered on ${centered}`;
-}
-
-function renderGroupHierarchySelection() {
-  const row = ghState.rowById.get(ghState.selectedAid) || ghState.rowById.get(ghState.centerAid) || ghState.rowById.get("ALL");
-  if (!row) {
-    ghEl["gh-selected-summary"].textContent = "No association selected";
-    ghEl["gh-branch-stats"].innerHTML = "";
-    ghEl["gh-detail-title"].textContent = "Selected association";
-    ghEl["gh-details"].innerHTML = "";
-    disableGroupHierarchyLinks();
-    return;
-  }
-  ghState.selectedAid = row.id;
-  const direct = ghState.directChildren[row.id] || [];
-  const associationAid = row.original_aid || row.aid || row.id;
-  const descendants = ghState.descendants[associationAid] || [];
-  const branchAids = groupHierarchyBranchAids(associationAid);
-  ghEl["gh-selected-summary"].innerHTML = `
-    <strong>${escapeHtml(associationAid)}</strong>
-    <span>${escapeHtml(row.name || row.label || "")}</span>
-  `;
-  ghEl["gh-branch-stats"].innerHTML = `
-    <div><strong>${direct.length.toLocaleString()}</strong><span>direct children</span></div>
-    <div><strong>${descendants.length.toLocaleString()}</strong><span>descendants</span></div>
-    <div><strong>${branchAids.length.toLocaleString()}</strong><span>XYZ branch AIDs</span></div>
-  `;
-  ghEl["gh-detail-title"].textContent = associationAid === "ALL" ? "All associations" : `${associationAid}: ${row.name || row.label || ""}`;
-  ghEl["gh-detail-subtitle"].textContent = row.parent_id ? `Parent: ${row.parent_id}` : "Root node";
-  ghEl["gh-details"].innerHTML = groupHierarchyDetailsHtml(row, direct, descendants);
-  updateGroupHierarchyLinks(row, branchAids);
-}
-
-function groupHierarchyDetailsHtml(row, direct, descendants) {
-  const fields = [
-    ["Display label", row.label],
-    ["Other names", row.alternate_names],
-    ["Physical nature", row.physical_nature],
-    ["Age", row.age_myr ? `${row.age_myr} Myr${row.age_ref ? `, ${row.age_ref}` : ""}` : ""],
-    ["Average distance", finite(row.avg_dist) ? `${formatNumber(row.avg_dist, 1)} pc` : ""],
-    ["Branch", row.branch],
-    ["Members", finite(row.nobj) ? formatNumber(row.nobj, 0) : ""],
-    ["Suboptimal grouping", Number(row.suboptimal_grouping || 0) ? "yes" : "no"],
-    ["Overlap", groupHierarchyOverlapText(row)],
-    ["Relationship comments", row.relationship_comments],
-    ["Comments", row.comments],
-  ].filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== "");
-  const fieldHtml = fields.map(([label, value]) => `
-    <div class="group-hierarchy-field">
-      <dt>${escapeHtml(label)}</dt>
-      <dd>${formatLongText(value)}</dd>
-    </div>
-  `).join("");
-  const childHtml = direct.length
-    ? direct.slice(0, 80).map((aid) => `<button type="button" class="gh-chip" data-aid="${escapeHtml(aid)}">${escapeHtml(aid)}</button>`).join("")
-    : `<span class="plot-hint">No direct children in the current hierarchy.</span>`;
-  const descendantNote = descendants.length > direct.length
-    ? `<div class="plot-hint">${(descendants.length - direct.length).toLocaleString()} additional deeper descendants are included in the branch link.</div>`
-    : "";
-  window.requestAnimationFrame(() => {
-    ghEl["gh-details"].querySelectorAll(".gh-chip").forEach((button) => {
-      button.addEventListener("click", () => selectGroupHierarchyAid(button.dataset.aid, { center: true }));
-    });
-  });
-  return `
-    <dl class="group-hierarchy-fields">${fieldHtml}</dl>
-    <div class="group-hierarchy-children">
-      <strong>Direct children</strong>
-      <div class="gh-chip-list">${childHtml}</div>
-      ${descendantNote}
-    </div>
-  `;
-}
-
-function groupHierarchyOverlapText(row) {
-  const bits = [];
-  if (Number(row.partial_subgroup_overlap || 0)) bits.push("partial subgroup overlap");
-  if (Number(row.complete_parent_overlap || 0)) bits.push("complete parent overlap");
-  return bits.join("; ");
-}
-
-function selectGroupHierarchyAid(aid, options = {}) {
-  const resolved = resolveGroupHierarchyNodeId(aid);
-  if (!resolved || !ghState.rowById.has(resolved)) return;
-  ghState.selectedAid = resolved;
-  if (options.center) ghState.centerAid = resolved;
-  const row = ghState.rowById.get(resolved);
-  const associationAid = row?.original_aid || row?.aid || resolved;
-  ghEl["gh-aid-search"].value = associationAid === "ALL" ? "" : associationAid;
-  updateGroupHierarchyUrl();
-  if (options.render !== false) renderGroupHierarchyPlot();
-  else updateGroupHierarchySummary();
-  renderGroupHierarchySelection();
-}
-
-function resolveGroupHierarchyInput(value) {
-  const text = cleanAid(value);
-  if (!text) return "";
-  const direct = resolveGroupHierarchyNodeId(text);
-  if (direct) return direct;
-  const lower = text.toLowerCase();
-  const option = ghState.options.find((candidate) => {
-    return String(candidate.value || "").toLowerCase() === lower
-      || String(candidate.label || "").toLowerCase().includes(lower)
-      || String(candidate.name || "").toLowerCase().includes(lower);
-  });
-  return option?.value || "";
-}
-
-function resolveGroupHierarchyNodeId(value) {
-  const text = cleanAid(value);
-  if (!text) return "";
-  if (ghState.rowById.has(text)) return text;
-  const byAid = ghState.rowByAid.get(text);
-  if (byAid) return byAid.id;
-  const lower = text.toLowerCase();
-  for (const [aid, row] of ghState.rowByAid.entries()) {
-    if (String(aid).toLowerCase() === lower) return row.id;
-  }
-  return "";
-}
-
-function updateGroupHierarchyUrl() {
-  const url = new URL(window.location.href);
-  const row = ghState.rowById.get(ghState.centerAid);
-  const associationAid = row?.original_aid || row?.aid || row?.id || "";
-  if (associationAid && associationAid !== "ALL") url.searchParams.set("asso", associationAid);
-  else url.searchParams.delete("asso");
-  if (row?.id && row.id !== associationAid) url.searchParams.set("node", row.id);
-  else url.searchParams.delete("node");
-  window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
-}
-
-function updateGroupHierarchyLinks(row, branchAids) {
-  const associationAid = row.original_aid || row.aid || row.id;
-  const reportUrl = associationAid === "ALL" ? "" : `https://mocadb.ca/search/results?search-query=${encodeURIComponent(associationAid)}&search-type=association`;
-  const xyzUrl = associationAid === "ALL" ? "" : groupHierarchyXyzUrl(branchAids);
-  const memberUrl = associationAid === "ALL" ? "" : groupHierarchyMemberQueryUrl(associationAid);
-  setActionLink(ghEl["gh-report-link"], reportUrl);
-  setActionLink(ghEl["gh-xyz-link"], xyzUrl);
-  setActionLink(ghEl["gh-members-link"], memberUrl);
-  ghEl["gh-link-list"].innerHTML = associationAid === "ALL"
-    ? `<div class="plot-hint">Select an association to build branch links.</div>`
-    : `
-      <a href="${escapeHtml(reportUrl)}" target="_blank" rel="noopener">Open MOCAdb report</a>
-      <a href="${escapeHtml(xyzUrl)}" target="_blank" rel="noopener">Open JS XYZ map for ${branchAids.length.toLocaleString()} AIDs</a>
-      <a href="${escapeHtml(memberUrl)}" target="_blank" rel="noopener">Open member query</a>
-    `;
-}
-
-function groupHierarchyBranchAids(aid) {
-  if (!aid || aid === "ALL") return [];
-  return [aid, ...(ghState.descendants[aid] || [])].filter((value, index, array) => value && array.indexOf(value) === index);
-}
-
-function groupHierarchyXyzUrl(branchAids) {
-  const url = new URL("xyz", ghAppBaseUrl);
-  url.searchParams.set("axes", "xyz");
-  url.searchParams.set("asso", branchAids.join(","));
-  url.searchParams.set("mtid", "BF,HM,CM");
-  addConnectionParams(url.searchParams);
-  return sameOriginPath(url);
-}
-
-function groupHierarchyMemberQueryUrl(aid) {
-  const safeAid = String(aid || "").replace(/'/g, "''");
-  const query = `SELECT sam.* FROM summary_all_members sam LEFT JOIN moca_membership_types mmt ON(mmt.moca_mtid=sam.moca_mtid) WHERE moca_aid='${safeAid}' ORDER BY mmt.level DESC,sam.sptn ASC`;
-  const url = new URL("https://mocadb.ca/query");
-  url.searchParams.set("query", query);
-  return url.toString();
-}
-
-function setActionLink(link, href) {
-  if (!href) {
-    link.href = "#";
-    link.classList.add("is-disabled");
-    link.setAttribute("aria-disabled", "true");
-    return;
-  }
-  link.href = href;
-  link.classList.remove("is-disabled");
-  link.removeAttribute("aria-disabled");
-}
-
-function disableGroupHierarchyLinks() {
-  for (const id of ["gh-report-link", "gh-xyz-link", "gh-members-link"]) setActionLink(ghEl[id], "");
-  ghEl["gh-link-list"].innerHTML = `<div class="plot-hint">Select an association to build branch links.</div>`;
-}
-
-async function clearGroupHierarchyCache() {
-  ghEl["gh-clear-cache"].disabled = true;
-  ghEl["gh-clear-cache-status"].textContent = "Clearing cache...";
+async function load(clear=false) {
+  $("plot-loader").classList.add("is-visible");
+  $("reload").disabled = $("clear-cache").disabled = true;
+  $("status").className = "status loading";
+  $("status").textContent = t("Loading group hierarchy","Chargement de la hiérarchie");
   try {
-    const payload = await postGroupHierarchyJson("api/group-hierarchy/cache/clear");
-    ghEl["gh-clear-cache-status"].textContent = `Cleared ${payload.cleared?.groupHierarchy ?? 0} cached entries.`;
-    await loadGroupHierarchyCatalog();
+    if (clear) {
+      const response = await fetch(new URL("api/group-hierarchy/cache/clear",base),{method:"POST"});
+      if (!response.ok) throw Error("HTTP "+response.status);
+    }
+    const response = await fetch(new URL("api/group-hierarchy/catalog",base));
+    if (!response.ok) throw Error("HTTP "+response.status);
+    const data = await response.json();
+    if (!data.rows?.length) throw Error(t("No groups found","Aucun groupe trouvé"));
+    catalog = build(data);
+    $("aid-options").replaceChildren(...catalog.nodes.slice().sort((a,b)=>a.id.localeCompare(b.id)).map(n=>{
+      const option = element("option");
+      option.value = n.id;
+      option.label = n.name || n.id;
+      return option;
+    }));
+    select(readPath(),false);
+    $("png").disabled = false;
+    $("status").className = "status";
+    $("status").textContent = number(catalog.nodes.length)+t(" groups"," groupes")+" · "+
+      number(catalog.edges.size)+t(" relationships"," relations");
   } catch (error) {
-    ghEl["gh-clear-cache-status"].textContent = error.message || String(error);
+    $("status").className = "status error";
+    $("status").textContent = t("Could not load groups. ","Chargement impossible. ")+error.message;
+    console.error(error);
   } finally {
-    ghEl["gh-clear-cache"].disabled = false;
+    $("plot-loader").classList.remove("is-visible");
+    $("reload").disabled = $("clear-cache").disabled = false;
   }
 }
 
-function renderGroupHierarchyEmpty(message = "No association hierarchy is loaded.") {
-  const layout = {
-    annotations: [{
-      text: message,
-      x: 0.5,
-      y: 0.5,
-      xref: "paper",
-      yref: "paper",
-      showarrow: false,
-      font: { size: 16, color: "#5f5864" },
-    }],
-    xaxis: { visible: false },
-    yaxis: { visible: false },
-    margin: { l: 12, r: 12, t: 12, b: 12 },
-    paper_bgcolor: "#ffffff",
-    plot_bgcolor: "#ffffff",
-  };
-  const drawPromise = Plotly.react(ghEl["gh-plot"], [], layout, groupHierarchyPlotConfig());
-  ghEl["gh-summary"].textContent = message;
-  ghEl["gh-details"].innerHTML = "";
-  disableGroupHierarchyLinks();
-  return drawPromise;
-}
-
-function groupHierarchyHoverText(row) {
-  const associationAid = row.original_aid || row.aid || row.id;
-  const lines = [
-    `<b>${escapeHtml(row.name || associationAid)}</b>`,
-    `AID: ${escapeHtml(associationAid)}`,
-    row.id !== associationAid ? `Node: ${escapeHtml(row.id)}` : "",
-    row.alternate_names ? `Other names: ${escapeHtml(row.alternate_names)}` : "",
-    row.physical_nature ? `Type: ${escapeHtml(row.physical_nature)}` : "",
-    row.age_myr ? `Age: ${escapeHtml(row.age_myr)} Myr${row.age_ref ? `, ${escapeHtml(row.age_ref)}` : ""}` : "",
-    finite(row.avg_dist) ? `Distance: ${formatNumber(row.avg_dist, 1)} pc` : "",
-    Number(row.partial_subgroup_overlap || 0) ? "Only a subset of this group overlaps with parent" : "",
-    Number(row.complete_parent_overlap || 0) ? "Complete overlap with parent" : "",
-  ].filter(Boolean);
-  return lines.join("<br>");
-}
-
-function groupHierarchyColor(row) {
-  if ((row.original_aid || row.aid || row.id) === "ALL") return "#4A4650";
-  if (Number(row.suboptimal_grouping || 0)) return "#A5A0AA";
-  const nature = String(row.physical_nature || "").toLowerCase();
-  for (const [key, color] of Object.entries(ghNatureColors)) {
-    if (key && nature.includes(key)) return color;
-  }
-  return ghNatureColors[""];
-}
-
-function groupHierarchyPlotConfig() {
-  return {
-    responsive: true,
-    displaylogo: false,
-    modeBarButtonsToRemove: ["lasso2d", "select2d"],
-    toImageButtonOptions: {
-      format: "png",
-      filename: "mocadb_group_hierarchy",
-      width: 1600,
-      height: 1100,
-      scale: 3,
-    },
-  };
-}
-
-function groupHierarchyConnectionParams() {
-  const params = new URLSearchParams();
-  addConnectionParams(params);
-  return params;
-}
-
-function addConnectionParams(params) {
-  const source = new URLSearchParams(window.location.search);
-  for (const key of ["host", "port", "user", "pwd", "dbase", "mock"]) {
-    const value = source.get(key);
-    if (value) params.set(key, value);
-  }
-}
-
-async function fetchGroupHierarchyJson(path) {
-  const response = await fetch(ghAppUrl(path));
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok || payload.ok === false) {
-    throw new Error(payload.error || `HTTP ${response.status}`);
-  }
-  return payload;
-}
-
-async function postGroupHierarchyJson(path) {
-  const response = await fetch(ghAppUrl(path), { method: "POST" });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok || payload.ok === false) {
-    throw new Error(payload.error || `HTTP ${response.status}`);
-  }
-  return payload;
-}
-
-function setGroupHierarchyStatus(message, kind = "") {
-  ghEl["gh-status"].textContent = message;
-  ghEl["gh-status"].classList.toggle("loading", kind === "loading");
-  ghEl["gh-status"].classList.toggle("error", kind === "error");
-}
-
-function setGroupHierarchyLoading(active) {
-  ghEl["gh-plot-loader"].classList.toggle("is-visible", Boolean(active));
-  ghEl["gh-reload"].disabled = Boolean(active);
-}
-
-function cleanAid(value) {
-  return String(value || "").trim();
-}
-
-function finite(value) {
-  return Number.isFinite(Number(value));
-}
-
-function formatNumber(value, digits = 1) {
-  if (!finite(value)) return "";
-  return Number(value).toLocaleString(undefined, {
-    maximumFractionDigits: digits,
-    minimumFractionDigits: 0,
-  });
-}
-
-function formatLongText(value) {
-  return escapeHtml(String(value || ""))
-    .replace(/\. /g, ".<br>")
-    .replace(/al\.<br> /g, "al. ");
-}
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function sameOriginPath(url) {
-  return url.origin === window.location.origin
-    ? `${url.pathname}${url.search}${url.hash}`
-    : url.toString();
-}
+trail.setAttribute("aria-label",t("Group hierarchy","Hiérarchie des groupes"));
+canvas.setAttribute("aria-label",t("Group hierarchy","Hiérarchie des groupes"));
+document.querySelector(".gh-animate span").textContent = t("Animate zoom","Animer le zoom");
+$("root").textContent = all;
+$("report-link").textContent = t("MOCAdb report","Rapport MOCAdb");
+$("xyz-link").textContent = t("XYZ map","Carte XYZ");
+$("members-link").textContent = t("Member query","Requête des membres");
+$("png").title = t("Download the sunburst","Télécharger le diagramme");
+$("png").onclick = exportChart;
+$("center").onclick = search;
+$("root").onclick = ()=>{ if (catalog) select([]); };
+input.oninput = ()=>input.setCustomValidity("");
+input.onkeydown = e=>{ if (e.key==="Enter") { e.preventDefault(); search(); } };
+$("reload").onclick = ()=>load();
+$("clear-cache").onclick = ()=>load(true);
+load();

@@ -166,6 +166,7 @@ def _is_local_rvbam_api_request() -> bool:
 def _is_cacheable_api_request() -> bool:
     return (
         request.method == "GET"
+        and request.endpoint not in {"legacy_radial_velocities_options","legacy_radial_velocities_data"}
         and request.blueprint not in {"gnirs_planner", "gnirs_planner_compat"}
         and request.blueprint not in {"spectrum_compare", "spectrum_compare_compat"}
         and request.blueprint not in {"spherex_review", "spherex_review_compat"}

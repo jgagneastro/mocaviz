@@ -1,10 +1,11 @@
+// Shared stops keep the model tracks legible against white, including high masses.
 const bdeTerrainStops = [
-  [0.0, [51, 51, 153]],
-  [0.15, [0, 153, 255]],
-  [0.25, [0, 204, 102]],
-  [0.5, [255, 255, 153]],
-  [0.75, [128, 92, 84]],
-  [1.0, [255, 255, 255]],
+  [0.00, [59, 65, 146]],
+  [0.16, [51, 106, 179]],
+  [0.30, [0, 136, 154]],
+  [0.50, [28, 145, 106]],
+  [0.72, [177, 119, 35]],
+  [1.00, [176, 62, 35]],
 ];
 const BDE_MASS_BOUNDARY_TARGETS_MJUP = [13, 80];
 const BDE_MASS_TRACK_LABEL_COUNT = 12;
@@ -591,7 +592,7 @@ function renderBdEvolutionPlot() {
   if (plotRows.some(bdEvolutionIsCompanion)) traces.push(buildBdEvolutionCompanionLegendTrace());
   applyBdEvolutionStoredLegendVisibility(traces);
   const layout = bdEvolutionLayout(xKey, yKey, xLog, yLog, plotRows.length);
-  if (bdeEl["bde-tracks"].checked) {
+  if (bdeEl["bde-tracks"].checked && window.innerWidth > 640) {
     layout.annotations.push(...buildBdEvolutionTrackMassAnnotations(xKey, yKey, xLog, yLog, layout));
     layout.annotations.push(...buildBdEvolutionIsothermAnnotations(xKey, yKey, xLog, yLog, layout));
   }
@@ -882,15 +883,19 @@ function buildBdEvolutionTrackColorbarTrace(groups, groupingMode, xKey, yKey) {
       opacity: 0,
       colorbar: {
         title: {
-          text: bdEvolutionTrackColorbarTitle(groupingMode),
+          text: (window.innerWidth <= 640
+            ? bdEvolutionTrackColorbarTitle(groupingMode).replace("Model tracks<br>", "")
+            : bdEvolutionTrackColorbarTitle(groupingMode))
+              .replace("Model tracks", document.documentElement.lang === "fr" ? "Modèles" : "Model tracks")
+              .replace("Mass (", document.documentElement.lang === "fr" ? "Masse (" : "Mass ("),
           side: "top",
           font: { size: 11 },
         },
         x: 1.035,
         xanchor: "left",
-        y: 0.31,
+        y: window.innerWidth <= 900 ? 0.49 : 0.25,
         yanchor: "middle",
-        len: 0.52,
+        len: window.innerWidth <= 900 ? 0.8 : 0.41,
         thickness: 12,
         tickfont: { size: 10 },
         outlinewidth: 0,

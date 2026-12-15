@@ -21,6 +21,7 @@ const lrvEl = {};
 document.addEventListener("DOMContentLoaded", initLegacyRadialVelocities);
 
 const lrvAppBaseUrl = (() => {
+  if (location.pathname.startsWith('/team/')) return location.origin + '/team/';
   const scriptUrl = document.currentScript?.src;
   if (scriptUrl) return new URL("../", scriptUrl).toString();
   const path = window.location.pathname.endsWith("/") ? window.location.pathname : `${window.location.pathname}/`;
@@ -273,7 +274,7 @@ function renderLegacyRvPlot() {
     );
   }
   const title = stats.ok
-    ? `${target}: Average RV = ${formatFixed(stats.average, 2)} +/- ${formatFixed(stats.stddev, 2)} km/s`
+    ? `${target}: Average RV = ${formatFixed(stats.average, 2)} ± ${formatFixed(stats.stddev, 2)} km/s`
     : `${target}: Average RV could not be calculated`;
   const layout = {
     title: { text: title, x: 0.5, y: 0.98, xanchor: "center", yanchor: "top", font: { size: 16 } },
@@ -429,7 +430,7 @@ function renderLegacyRvSummary(stats, rows) {
     selectedText,
   ];
   if (stats.ok) {
-    parts.push(`weighted RV ${formatFixed(stats.average, 2)} +/- ${formatFixed(stats.stddev, 2)} km/s from ${stats.n} accepted segments`);
+    parts.push(`weighted RV ${formatFixed(stats.average, 2)} ± ${formatFixed(stats.stddev, 2)} km/s from ${stats.n} accepted segments`);
   }
   lrvEl["lrv-summary"].textContent = parts.join(" | ");
 }
@@ -437,7 +438,7 @@ function renderLegacyRvSummary(stats, rows) {
 function statusTextForStats(stats, rows) {
   if (!rows.length) return "No radial velocities";
   if (!stats.ok) return "Average unavailable";
-  return `RV ${formatFixed(stats.average, 2)} +/- ${formatFixed(stats.stddev, 2)} km/s`;
+  return `RV ${formatFixed(stats.average, 2)} ± ${formatFixed(stats.stddev, 2)} km/s`;
 }
 
 function renderLegacyRvInfo() {
@@ -648,26 +649,7 @@ function updateLegacyRvUrl() {
 }
 
 function connectionParams() {
-  const params = new URLSearchParams(window.location.search);
-  for (const key of [
-    "dataset",
-    "rv_dataset",
-    "target_name",
-    "target",
-    "template_name",
-    "template",
-    "pipeline_version",
-    "version",
-    "show_bad",
-    "errors",
-    "use_selection",
-    "data_contrast",
-    "model_contrast",
-    "lsf_max",
-  ]) {
-    params.delete(key);
-  }
-  return params;
+  return new URLSearchParams();
 }
 
 function datasetFromParts(params) {
@@ -680,7 +662,7 @@ function datasetFromParts(params) {
 function legacyRvHoverText(row) {
   const parts = [
     `<b>ID ${escapeHtml(row.id)}</b>`,
-    `RV: ${formatFixed(row.radial_velocity_kms, 2)} +/- ${formatFixed(row.radial_velocity_kms_unc, 2)} km/s`,
+    `RV: ${formatFixed(row.radial_velocity_kms, 2)} ± ${formatFixed(row.radial_velocity_kms_unc, 2)} km/s`,
     `Wavelength: ${formatFixed(row.segment_wavelength, 4)} um`,
     `Order/window/segment: ${escapeHtml(row.order_number ?? "")}/${escapeHtml(row.window_number ?? "")}/${escapeHtml(row.segment_number ?? "")}`,
   ];

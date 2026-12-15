@@ -1,15 +1,7 @@
 'use strict';
-// Preserve the supplied URL, including credentials, across loads and reloads.
-// API credentials are read into this closure for the lifetime of the page.
-// No cookies, localStorage, sessionStorage, logs or credential-bearing exports.
+// Browser authentication stays inside the same-origin team path.
 const GNIRSAccess=(()=>{
-  const url=new URL(location.href),params=url.searchParams;
-  const one=(keys,fallback='')=>{const values=keys.flatMap(k=>params.getAll(k));
-    if(new Set(values).size>1)throw Error('Conflicting URL credentials.');return values[0]||fallback;};
-  const headers={'X-MOCA-User':one(['user','username']),
-    'X-MOCA-Password':one(['pwd','password']),
-    'X-MOCA-Database':one(['dbase','db','database'],'mocadb_private_tables'),
-    'Content-Type':'application/json'};
+  const headers={'Content-Type':'application/json'};
   const prefix=location.pathname.replace(/\/gnirs-planner\/?$/,'');
   const selections=new Map();
   async function api(path,options={}){
@@ -23,7 +15,7 @@ const GNIRSAccess=(()=>{
     }
     if(options.method==='POST'&&operation.startsWith('regenerate'))body.action='start';
     const response=await fetch(prefix+'/api/gnirs/'+operation,{
-      method:'POST',headers,body:JSON.stringify(body),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',
+      method:'POST',headers,body:JSON.stringify(body),cache:'no-store',credentials:'same-origin',referrerPolicy:'no-referrer',
     });
     if(response.ok&&operation==='selection'&&!body.id){
       const result=await response.clone().json();selections.set(result.id,body.filters||{});

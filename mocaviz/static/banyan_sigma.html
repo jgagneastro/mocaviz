@@ -160,8 +160,8 @@
             <input id="bsig-unit-priors" type="checkbox">
             <span>Unit priors</span>
           </label>
-          <label class="checkline">
-            <input id="bsig-no-xyz" type="checkbox">
+          <label class="checkline" hidden>
+            <input id="bsig-no-xyz" type="checkbox" disabled>
             <span>No XYZ constraint</span>
           </label>
         </section>
@@ -205,6 +205,7 @@
             <div id="bsig-subtitle" class="plot-hint">Top probabilities are shown only for the displayed hypotheses.</div>
           </div>
           <div class="export-actions bsig-actions">
+            <button id="bsig-full-csv" type="button" disabled>Full CSV</button>
             <button id="bsig-export-csv" type="button" disabled>CSV</button>
             <button id="bsig-export-tsv" type="button" disabled>TSV</button>
             <button id="bsig-clear-cache" type="button">Clear cache</button>
@@ -266,6 +267,6 @@
       </section>
     </main>
   </div>
-  <script src="static/banyan_sigma.js?v=distance-window-20261203"></script>
+  <script src="static/banyan_sigma.js?v=studio-20261215"></script>
 </body>
 </html>

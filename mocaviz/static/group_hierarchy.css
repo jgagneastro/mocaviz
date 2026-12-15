@@ -1,0 +1,153 @@
+/* Keep all hierarchy overrides scoped to the standalone tool. */
+#gh-visual-area {
+  display: block;
+  min-width: 0;
+  overflow: visible;
+  container-type: inline-size;
+}
+#gh-visual-area .gh-top, #gh-visual-area .branch-trail, .gh-animate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#gh-visual-area .gh-top {
+  gap: 8px 18px;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--line);
+}
+#gh-visual-area .branch-trail { margin-right: auto; color: var(--sub); min-width: 0; }
+#gh-visual-area .branch-trail button, #gh-parents button {
+  padding: 4px 1px;
+  background: none;
+  color: var(--teal);
+  border: none;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+#gh-visual-area .branch-trail button[aria-current] { color: var(--ink); font-weight: 700; }
+#gh-visual-area .branch-trail button:hover, #gh-parents button:hover { text-decoration: underline; }
+.gh-animate { font-size: 13px; color: var(--sub); font-weight: 550; cursor: pointer; }
+#gh-visual-area .gh-animate input { width: 16px; height: 16px; margin: 0; cursor: pointer; }
+#gh-visual-area .plot-frame {
+  position: relative;
+  padding: 18px;
+  height: auto;
+  min-height: 0;
+  display: grid;
+  justify-items: center;
+  grid-template-columns: minmax(0,1fr);
+}
+#gh-plot-loader:not(.is-visible) { display: none; }
+#gh-plot {
+  position: relative;
+  width: min(100%,clamp(480px,65vh,720px));
+  height: auto;
+  aspect-ratio: 1;
+}
+#gh-plot canvas { width: 100%; height: 100%; display: block; }
+#gh-plot .branch-centre {
+  position: absolute;
+  inset: 37%;
+  display: grid;
+  place-content: center;
+  gap: 3px;
+  padding: 0 4px;
+  border-radius: 50%;
+  border: none;
+  background: var(--mv-bg,#f5f8fb);
+  color: var(--ink);
+  font-size: clamp(11px,1.7cqw,14px);
+  line-height: 1.25;
+  box-shadow: none;
+  opacity: 1;
+}
+#gh-plot .branch-centre:disabled { cursor: default; }
+#gh-plot .branch-centre:enabled:hover { box-shadow: inset 0 0 0 2px var(--teal); }
+#gh-plot .branch-centre strong { font-size: clamp(12px,2.3cqw,21px); letter-spacing: -.02em; max-width: min(11ch,22cqw); overflow-wrap: anywhere; }
+#gh-plot .branch-centre span { color: var(--sub); }
+#gh-plot .branch-tip {
+  position: absolute;
+  pointer-events: none;
+  max-width: 82%;
+  background: #10233e;
+  color: white;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-line;
+  padding: 8px 12px;
+  border-radius: 8px;
+  box-shadow: 0 4px 14px #10233e26;
+  overflow-wrap: anywhere;
+}
+#gh-visual-area .group-hierarchy-toolbar { flex-flow: row wrap; align-items: center; padding: 14px 18px; gap: 12px; }
+#gh-visual-area .group-hierarchy-summary { flex: 1 1 230px; min-width: 0; line-height: 1.5; }
+#gh-visual-area .group-hierarchy-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 0; border: none; background: none; }
+#gh-visual-area .group-hierarchy-actions .button-link {
+  background: var(--moca-accent,#006b69);
+  color: white;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  min-height: 36px;
+  padding: 8px 13px;
+  font: 600 13px/1.35 var(--font);
+  text-decoration: none;
+  text-align: center;
+  opacity: 1;
+}
+#gh-visual-area .group-hierarchy-actions a[href]:is(:hover,:focus-visible) {
+  background: #12304c;
+  color: #fff;
+}
+#gh-visual-area .group-hierarchy-actions a[aria-disabled=true] {
+  color: #4b5e72;
+  background: #e8eef4;
+  border-color: #d5e0ea;
+  cursor: default;
+}
+.group-hierarchy-page #gh-aid-search { width: 100%; font-size: 14px; }
+#gh-groups { max-height: clamp(195px,34vh,440px); overflow-y: auto; overscroll-behavior: contain; }
+#gh-groups button {
+  background: none;
+  color: var(--ink);
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 3px;
+  border: none;
+  border-top: 1px solid var(--line);
+  box-shadow: none;
+  border-radius: 0;
+  min-height: 37px;
+  font-size: 13px;
+  text-align: left;
+  outline-offset: -3px;
+}
+#gh-groups button::before { content: ""; background: var(--branch); width: 9px; height: 9px; flex: none; border-radius: 50%; }
+#gh-groups button:hover, #gh-groups button[aria-current] { background: var(--mv-bg); }
+#gh-groups button strong { max-width: 60%; flex: none; }
+#gh-groups button span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; color: var(--sub); }
+#gh-groups button small { margin-left: auto; color: var(--sub); }
+#gh-parents { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; color: var(--sub); font-size: 12px; }
+#gh-branch-stats > div { padding: 5px 3px; font-size: 13px; }
+#gh-selected-summary, #gh-visual-area .group-hierarchy-detail-area { overflow-wrap: anywhere; }
+#gh-visual-area .group-hierarchy-detail-area { display: block; height: auto; overflow: visible; max-height: none; }
+#gh-visual-area .group-hierarchy-fields:not(:empty) { margin-bottom: 16px; }
+#gh-visual-area .group-hierarchy-fields { grid-template-columns: repeat(auto-fit,minmax(min(220px,100%),1fr)); }
+@container (max-width: 610px) {
+  #gh-visual-area .branch-trail { flex-basis: 100%; gap: 3px 5px; }
+  #gh-visual-area .plot-frame { padding: 8px; }
+  #gh-visual-area .gh-top, #gh-visual-area .group-hierarchy-toolbar { padding: 10px 12px; }
+  #gh-visual-area .group-hierarchy-actions { justify-content: flex-start; gap: 6px; }
+  #gh-visual-area .group-hierarchy-summary { flex-basis: 100%; }
+  #gh-visual-area .group-hierarchy-actions .button-link { padding: 7px 9px; flex: 1 1 auto; }
+  #gh-visual-area .branch-trail button { min-height: 30px; font-size: 13px; }
+}
+
+@media (max-width: 440px) {
+  .group-hierarchy-page .mv-strip .mv-controls { gap: 5px; }
+  .group-hierarchy-page .mv-strip .mv-label { margin-right: 0; gap: 5px; }
+  .group-hierarchy-page .mv-strip .mv-action { padding-inline: 7px !important; gap: 5px; }
+}

@@ -20,6 +20,9 @@ from werkzeug.serving import run_simple
 load_dotenv()
 
 from mocaviz.app import app as production_app
+from mocaviz.studio import install as install_studio
+
+install_studio(production_app)
 
 
 # Phusion Passenger imports this module and serves ``application``.

@@ -38,6 +38,12 @@ class AccessError(Exception):
 
 def credentials():
     """Only explicit request values; never env, .env, files or cached engines."""
+    if request.path.startswith("/team/api/gnirs/"):
+        auth = request.authorization
+        if (not auth or auth.type.lower() != "basic" or auth.username != "collaborators"
+            or not auth.password or len(auth.password) > 1024 or request.args):
+            raise AccessError()
+        return {"user": auth.username, "password": auth.password}
     def value(aliases, header):
         values = [v for key in aliases for v in request.args.getlist(key)]
         if header in request.headers:
