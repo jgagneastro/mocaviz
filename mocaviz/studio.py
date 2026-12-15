@@ -94,7 +94,6 @@ CONNECTION_KEYS = frozenset(
         "key",
         "dbuser",
         "role",
-        "mock",
         "authorization",
         "db_password",
         "db_user",
@@ -107,7 +106,7 @@ def params():
     return {
         k: v
         for k, v in request.args.items()
-        if k.lower() not in CONNECTION_KEYS | {"workspace", "interface"}
+        if k.lower() not in CONNECTION_KEYS | {"workspace", "interface", "mock"}
     }
 
 
@@ -273,7 +272,15 @@ def page():
         abort(404)
     if key and key not in tools and key not in aliases:
         return
-    if any(name.lower() in CONNECTION_KEYS for name in request.args):
+    # Only the explicit, read-only SPHEREx review sandbox accepts simulated data.
+    review_demo = (
+        key in ("spherex-review", "spherex-autotype")
+        and request.args.get("workspace") == "1"
+        and request.args.get("mock") == "1"
+    )
+    if any(name.lower() in CONNECTION_KEYS for name in request.args) or (
+        "mock" in request.args and not review_demo
+    ):
         return redirect("/" + key + "?" + urlencode(params()))
     if request.args.get("interface") == "classic" and not verified:
         return

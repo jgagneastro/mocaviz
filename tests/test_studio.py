@@ -211,3 +211,37 @@ class StudioTests(TestCase):
                     **obs, custom_models=subset.copy(), studio=True
                 )
                 np.testing.assert_allclose(logp, ref[0], rtol=1e-9, atol=1e-8)
+
+    def test_planner_fallback_and_review_pages_keep_credentials_out_of_links(self):
+        with science.app.test_request_context("/gnirs-planner"):
+            page = team_access.planner.html_page("login.html").get_data(as_text=True)
+            self.assertNotIn("<form", page)
+            self.assertIn("/team/?lang=fr", page)
+        for path in ("spherex-review", "spherex-autotype"):
+            with self.client.get("/" + path + "?lang=fr&workspace=1") as page:
+                self.assertIn('id="review-login"', page.text)
+                self.assertIn('method="dialog"', page.text)
+                self.assertNotIn("__spherexURLAuth", page.text)
+                self.assertNotIn("credential-bearing", page.text)
+            self.assertEqual(self.client.get("/" + path + "?mock=1").status_code, 302)
+            with self.client.get("/" + path + "?workspace=1&mock=1") as demo:
+                self.assertEqual(demo.status_code, 200)
+        self.assertNotIn("mock", self.client.get("/xyz?mock=1").location)
+
+    def test_direct_parent_lookup_only_applies_to_the_companions_layer(self):
+        with patch.object(science, "_db_table_exists", return_value=True), patch.object(
+            science, "_db_table_columns", return_value=set()
+        ):
+            sql, _ = science._companion_explorer_common_ctes(
+                object(), {}, include_overlay_rows=False
+            )
+            self.assertIn("FROM data_distances dd", sql)
+            self.assertIn("FROM data_object_ages doa", sql)
+            self.assertIn("FROM calc_banyan_sigma cbs", sql)
+            self.assertNotIn("STRAIGHT_JOIN data_distances dd", sql)
+            self.assertIn("dd.adopted = 1", sql)
+            self.assertIn("cbs.max_observables = 1", sql)
+            overlays, _ = science._companion_explorer_common_ctes(
+                object(), {}, include_companion_rows=False, include_overlay_rows=True
+            )
+            self.assertIn("STRAIGHT_JOIN data_distances dd", overlays)

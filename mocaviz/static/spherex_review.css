@@ -34,3 +34,13 @@
   grid-area:1/2;text-align:center;font-size:clamp(14px,1.4vw,20px);font-weight:650;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
+
+#review-login { box-sizing:border-box; width:min(26rem,92vw); padding:1.65rem; border:1px solid #d6e2ee; border-radius:16px; color:#173757; background:#fff; font:16px/1.45 system-ui,sans-serif }
+#review-login::backdrop { background:rgba(8,24,46,.53); backdrop-filter:blur(3px) }
+#review-login :is(form,label) { display:grid; gap:10px; text-align:left }
+#review-login :is(input,button) { width:100%; min-height:44px; font:inherit; padding:.55em .7em; box-sizing:border-box; border:1px solid #9cb1c6; border-radius:8px; color:#173757; background:#fff }
+#review-login button { background:#006763; color:white; font-weight:600; cursor:pointer }
+#review-login button:disabled { opacity:.6 }
+#review-login :is(h2,p) { margin:0; color:inherit; font-size:inherit }
+#review-login h2 { font-size:1.4rem }
+#review-login #review-error { color:#972823 }

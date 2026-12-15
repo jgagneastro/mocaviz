@@ -5,24 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>SPHEREx autotype & quality review · MOCAdb</title>
-  <script>
-    // Read credentials into tab memory without changing the supplied URL, so
-    // reloading retains access. API requests use headers, not credential URLs.
-    (() => {
-      const query = new URLSearchParams(location.search);
-      const fragment = new URLSearchParams(location.hash.slice(1));
-      const keys = ["user", "username", "pwd", "password", "dbase", "db", "database", "host", "port"];
-      const params = new URLSearchParams(query);
-      for (const key of keys) if (fragment.has(key)) params.set(key, fragment.get(key));
-      window.__spherexURLAuth = {
-        user: params.get("user") || params.get("username") || "",
-        password: params.get("pwd") || params.get("password") || "",
-        database: params.get("dbase") || params.get("db") || params.get("database") || "",
-        host: params.get("host") || "mocadb.ca", port: params.get("port") || "3306"
-      };
-    })();
-  </script>
-  <link rel="stylesheet" href="static/spherex_review.css?v=20261115-motion-v1">
+  <link rel="stylesheet" href="static/spherex_review.css?v=signin-20261215">
   <script defer src="plotly.min.js"></script>
   <script defer src="static/spherex_review_plot.js?v=20261213-reddening"></script>
   <script defer src="static/review_presets.js?v=4"></script>
@@ -30,7 +13,7 @@
   <script defer src="static/spherex_moshpit_epochs.js?v=2"></script>
   <script defer src="static/local_unwise_preview.js?v=20261124-archive"></script>
   <script defer src="static/spherex_motion.js?v=20261124-archive-unwise"></script>
-  <script defer src="static/spherex_review.js?v=20261213-posterior"></script>
+  <script defer src="static/spherex_review.js?v=signin-20261215"></script>
 </head>
 <body>
   <header>
@@ -224,12 +207,22 @@
             <div class="epoch-scroll"><img id="epoch-full" alt=""></div>
           </dialog>
         </section></div>
-        <section class="decisions"><h2>Visual quality</h2><div id="classifications"></div><small id="write-hint">Management URL credentials are required for database submissions.</small></section>
+        <section class="decisions"><h2>Visual quality</h2><div id="classifications"></div><small id="write-hint">Management access is required for database submissions.</small></section>
       </div>
       <details><summary>Template ranking and stored result</summary><div class="table-wrap"><table><thead><tr><th>Type</th><th>Grid</th><th>A<sub>V</sub> (mag)</th><th>Score</th><th>χ² (robust)</th><th>Points</th></tr></thead><tbody id="matches"></tbody></table></div><pre id="stored"></pre></details>
       <details id="preview-panel"><summary>Write preview (no database changes)</summary><pre id="preview-output">Use “Preview write” to inspect the current best-fit upsert.</pre></details>
-      <footer>The red curves show the fitted templates in observed flux units. Figures are rendered in your browser. Credentials remain in the supplied URL; do not share it. Queue and undo history stay in this tab and reset on refresh.</footer>
+      <footer>The red curves show the fitted templates in observed flux units. Figures are rendered in your browser. Queue and undo history stay in this tab and reset on refresh.</footer>
     </article>
   </main>
+  <dialog id="review-login" aria-labelledby="review-login-heading">
+    <form method="dialog" autocomplete="off">
+      <h2 id="review-login-heading">SPHEREx</h2>
+      <p id="review-login-hint"></p>
+      <label><span id="review-user-label"></span><input id="review-user" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+      <label><span id="review-pass-label"></span><input id="review-pass" type="password" autocomplete="off" required></label>
+      <p id="review-error" role="alert"></p>
+      <button id="review-sign-in" type="submit"></button>
+    </form>
+  </dialog>
 </body>
 </html>

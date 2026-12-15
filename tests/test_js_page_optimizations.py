@@ -132,7 +132,7 @@ class JsPageOptimizationTests(unittest.TestCase):
 
     def test_gaia_photometry_quality_off_is_explicit_and_unfiltered(self):
         script = (app_module.STATIC_DIR / "gaia_cmd.js").read_text(encoding="utf-8")
-        html = self.client.get("/js/gaia-cmd").get_data(as_text=True)
+        html = self.client.get("/js/gaia-cmd?mode=full").get_data(as_text=True)
         api_params_block = script.split("function gaiaCmdApiParams()", 1)[1].split(
             "function updateGaiaCmdUrl()",
             1,
@@ -169,7 +169,7 @@ class JsPageOptimizationTests(unittest.TestCase):
         )
 
     def test_gaia_extinction_correction_is_opt_in_and_disabled_for_raw_photometry(self):
-        html = self.client.get("/js/gaia-cmd").get_data(as_text=True)
+        html = self.client.get("/js/gaia-cmd?mode=full").get_data(as_text=True)
         script = (app_module.STATIC_DIR / "gaia_cmd.js").read_text(encoding="utf-8")
         self.assertIn('<input id="gcmd-extcorr-only" type="checkbox">', html)
         self.assertIn("<span>Require extinction correction</span>", html)
@@ -246,7 +246,7 @@ class JsPageOptimizationTests(unittest.TestCase):
         self.assertTrue(all(row["has_banyan_sigma"] or row["has_literature_claim"] for row in union["rows"]))
         self.assertTrue(any(row["has_banyan_sigma"] and row["has_literature_claim"] for row in union["rows"]))
 
-        html = self.client.get("/js/gaia-cmd").get_data(as_text=True)
+        html = self.client.get("/js/gaia-cmd?mode=full").get_data(as_text=True)
         script = (app_module.STATIC_DIR / "gaia_cmd.js").read_text(encoding="utf-8")
         self.assertIn('<option value="banyan_sigma" selected>BANYAN Σ</option>', html)
         self.assertIn('<option value="literature_claims">Literature claims</option>', html)
@@ -497,7 +497,9 @@ class JsPageOptimizationTests(unittest.TestCase):
         self.assertIn("new URL(normalized, cexAppBaseUrl)", url_helper)
         self.assertNotIn("window.location.origin", url_helper)
         self.assertIn("Expected a JSON response", source)
-        self.assertIn("companion_explorer.js?v=api-routing-20260710a", html)
+        self.assertRegex(html, r'src="static/companion_explorer\.js\?v=[^"]+"')
+        self.assertIn('id="cex-max-rows"', html)
+        self.assertIn('value="2500"', html)
 
         response = self.client.get("/js/api/companion-explorer/data?mock=1&layer=companions")
         self.assertTrue(decoded_json(response)["ok"])
@@ -552,10 +554,17 @@ class JsPageOptimizationTests(unittest.TestCase):
             "xyzuvw.html",
             "xyzuvw_three.html",
         )
+        client_names = {
+            "index": "app",
+            "xyz2": "xyzuvw",
+            "xyz2_three": "xyzuvw_three",
+        }
         for html_name in html_names:
             with self.subTest(html_name=html_name):
                 html = (app_module.STATIC_DIR / html_name).read_text(encoding="utf-8")
-                self.assertIn("api-routing-20260710a", html)
+                stem = Path(html_name).stem
+                client = client_names.get(stem, stem)
+                self.assertRegex(html, rf'src="static/{client}\.js\?v=[^"]+"')
 
         legacy_rv = (app_module.STATIC_DIR / "legacy_radial_velocities.js").read_text(encoding="utf-8")
         self.assertNotIn("api-routing-20260710a", legacy_rv)
@@ -744,13 +753,17 @@ class JsPageOptimizationTests(unittest.TestCase):
             },
         ]
         self.assertEqual(
-            _rvbam_selected_run_id({"dbase": "mocadb_private_tables"}, runs),
+            _rvbam_selected_run_id({"user": "public", "dbase": "mocadb_private_tables"}, runs),
+            91,
+        )
+        self.assertEqual(
+            _rvbam_selected_run_id({"user": "collaborators", "dbase": "mocadb_private_tables"}, runs),
             77,
         )
         self.assertEqual(_rvbam_selected_run_id({"dbase": "mocadb"}, runs), 91)
         self.assertEqual(
             _rvbam_selected_run_id(
-                {"dbase": "mocadb_private_tables", "run_id": "91"},
+                {"user": "collaborators", "dbase": "mocadb_private_tables", "run_id": "91"},
                 runs,
             ),
             91,
@@ -1157,7 +1170,7 @@ class JsPageOptimizationTests(unittest.TestCase):
         self.assertNotIn("BANYAN Sigma", script)
 
     def test_moca_explorer_max_rows_uses_grouped_display_value(self):
-        html = self.client.get("/js/moca-explorer").get_data(as_text=True)
+        html = self.client.get("/js/moca-explorer?mode=full").get_data(as_text=True)
         script = (app_module.STATIC_DIR / "moca_explorer.js").read_text(encoding="utf-8")
         self.assertIn('id="mex-max-objects" type="text" inputmode="numeric"', html)
         self.assertIn('value="80,000"', html)
@@ -1198,7 +1211,7 @@ class JsPageOptimizationTests(unittest.TestCase):
         self.assertIn("members (filtered locally)", carve)
 
     def test_gaia_field_loader_has_gray_caption_and_tracks_field_request(self):
-        html = self.client.get("/js/gaia-cmd").get_data(as_text=True)
+        html = self.client.get("/js/gaia-cmd?mode=full").get_data(as_text=True)
         script = (app_module.STATIC_DIR / "gaia_cmd.js").read_text(encoding="utf-8")
         styles = (app_module.STATIC_DIR / "styles.css").read_text(encoding="utf-8")
         caption = "Loading field data set and reference sequences"
@@ -1301,7 +1314,7 @@ class JsPageOptimizationTests(unittest.TestCase):
         self.assertIn("unregisterThreeMaterial", script)
 
         three_script = (app_module.STATIC_DIR / "xyzuvw_three.js").read_text(encoding="utf-8")
-        self.assertIn("registerThreeMaterial?.(material, xuvMemberPointSize)", three_script)
+        self.assertIn("registerThreeMaterial?.(material, xuvMemberPointSize * (window.mocaAppearance?.plot?.size || 1))", three_script)
         self.assertIn('document.addEventListener("scatter-symbol-size-change"', three_script)
         self.assertIn("dataset.scatterSymbolSize", three_script)
 
@@ -1328,14 +1341,10 @@ class JsPageOptimizationTests(unittest.TestCase):
         response = self.client.get("/js/")
         try:
             html = response.get_data(as_text=True)
-            self.assertIn(
-                '<a data-js-page href="/moca-explorer">MOCA Explorer</a>',
-                html,
-            )
-            self.assertNotIn(
-                '<li hidden>\n          <a data-js-page href="/moca-explorer"',
-                html,
-            )
+            card = html.split('data-id="moca-explorer"', 1)[1].split("</article>", 1)[0]
+            self.assertIn('<a class="mv-tool" href="/moca-explorer?lang=en">', card)
+            self.assertIn('<h3>MOCA Explorer</h3>', card)
+            self.assertNotIn(" hidden", card)
         finally:
             response.close()
 

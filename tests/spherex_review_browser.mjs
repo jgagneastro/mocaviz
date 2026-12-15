@@ -49,7 +49,7 @@ await page.route("**/api/spherex-review/*", async (route) => {
       lane: "spiff", read_only: false, has_more: false, next_after: null});
   if (op === "queue" && body.moca_specid === 999999)
     return fulfill({error: "Spectrum not found for an active object. Check the spectrum ID."}, 404);
-  if (op === "queue" || op === "queue-count" || op === "analyze")
+  if (op === "queue" || op === "queue-count" || op === "analyze" || op === "motion-context")
     return route.fulfill({response: await route.fetch({postData: JSON.stringify({...body, mock: true})})});
   if (op === "preview") return fulfill({receipt: "test-plan", row_counts: {vetting: 1}, plan: {operations: []}});
   if (op === "undo") { undos++; return fulfill({undone: true}); }
@@ -64,11 +64,20 @@ await page.route("**/api/spherex-review/*", async (route) => {
   }
 });
 async function loadInitialPage() {
+  await page.locator("#review-login[open]").waitFor();
+  await page.fill("#review-user","management");
+  await page.fill("#review-pass","test-placeholder");
+  await page.click("#review-sign-in");
+  await page.locator("#review-login[open]").waitFor({state:"hidden"});
+  assert.equal(await page.inputValue("#review-pass"),"");
+  assert(!page.url().includes("test-placeholder"));
   await page.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Ready."));
   assert.equal(await page.locator("#object-title").textContent(), "No sample loaded");
   assert.equal(await page.locator("#queue-total").textContent(), "");
   assert.equal(await page.locator("#plot").evaluate(el => el.data?.length || 0), 0);
   assert.equal(await page.locator("#batch-size").inputValue(), "300");
+  // Keep the synthetic run independent of external imaging requests.
+  await page.locator("#motion-autoload").evaluate(input => { input.checked = false; });
   assert(await page.locator("#more").isDisabled());
   await page.locator("#load").click();
 }
@@ -80,12 +89,10 @@ async function pending(n) {
   await page.waitForFunction((count) => document.querySelector("#submitting").textContent.startsWith(count + " "), n);
 }
 try {
-  // Retain every supplied parameter verbatim, including aliases and encoded values.
-  // Fragment values still override matching query keys, without rewriting either.
+  // Credentials are held in memory for one tab and must be reentered after a reload.
   for (const suffix of [
-    "/spherex-review?username=management&password=%74est-placeholder&db=mocadb_private_tables&host=mocadb.ca&port=3306&lane=spiff&extra=keep%20me",
-    "/js/spherex-autotype?lane=sublimeaperture#username=management&password=test-placeholder&database=mocadb_private_tables&host=mocadb.ca&port=3306&extra=keep",
-    "/spherex-autotype?user=ignored&pwd=wrong&dbase=mocadb#user=management&pwd=test-placeholder&dbase=mocadb_private_tables",
+    "/spherex-review?workspace=1&lane=spiff&extra=keep%20me",
+    "/js/spherex-autotype?workspace=1&lane=sublimeaperture",
   ]) {
     const suppliedURL = origin + suffix;
     await page.goto(suppliedURL); await loadInitialPage(); await title("1001");
@@ -95,7 +102,7 @@ try {
     assert(await page.locator("#write-enabled").isEnabled());
     assert(!await page.locator("#write-enabled").isChecked());
   }
-  const reviewURL = origin + "/spherex-review?user=management&pwd=test-placeholder&dbase=mocadb_private_tables";
+  const reviewURL = origin + "/spherex-review?workspace=1";
   // Queue controls travel together and Next batch retains the loaded filters.
   await page.goto(reviewURL + "&missing_vetting=either&min_wiseview_score=6"); await loadInitialPage();
   await title("1001");
@@ -158,7 +165,7 @@ try {
   staleMode = null;
   const pastedURL = "https://dataviz.mocadb.ca/js/spectral-typing?specid=2860761&user=collaborators&pwd=ignored-nested-password";
   for (const suffix of ["&specid=2860761", "&moca_specid=2860761",
-    "&specid=" + encodeURIComponent(pastedURL), "&specid=" + pastedURL]) {
+    "&specid=" + encodeURIComponent(pastedURL), "&specid=" + pastedURL.split("&")[0]]) {
     await page.goto(reviewURL + suffix); await loadInitialPage(); await title("1001");
     await page.waitForFunction(() => document.querySelector("#plot").data?.length >= 9);
     assert((await page.locator("#object-meta").textContent()).includes("spectrum=2860761"));
@@ -263,7 +270,12 @@ try {
   assert.equal(new URLSearchParams(new URL(urls[0]).hash.slice(1)).get("zoom"), "20.0");
   assert.equal(new URLSearchParams(new URL(urls[0]).hash.slice(1)).get("size"), "30");
   assert(!urls.join("").includes("test-placeholder"));
-  assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  const stored = await page.evaluate(() => ({session: {...sessionStorage}, local: {...localStorage}}));
+  assert.deepEqual(stored.session, {});
+  assert.deepEqual(Object.keys(stored.local).sort(), [
+    "spherex-review-datasets-v1", "spherex-review-datasets-v1:initial-v1",
+  ]);
+  assert.doesNotMatch(JSON.stringify(stored), /test-placeholder|management|mocadb_private_tables|password/i);
   assert.equal((await page.context().cookies()).length, 0);
   assert(apiRequests.every((r) => !r.url.includes("pwd") && !r.url.includes("test-placeholder")));
   assert(apiRequests.every((r) => r.headers["x-moca-password"] === "test-placeholder"));
@@ -278,7 +290,7 @@ try {
   assert(dialogs.some((text) => text.includes("discard 2 pending")));
   assert.equal(await page.locator("#classifications button:enabled").count(), 0);
   assert.equal(page.url(), reviewURL);
-  assert((await page.locator("#status").textContent()).includes("Credentials remain in the address bar"));
+  assert((await page.locator("#status").textContent()).includes("credentials cleared"));
   assert.deepEqual(errors, []);
   console.log("Passed: stale-worker and spectrum-identity guards, exact spectrum IDs and pasted URLs, package detection, read-only controls/shortcuts, refit, invalid/missing IDs, queue restoration, URL retention, credential transport, immediate advance, numpad, failure recovery, retry, undo, object links and quit.");
 } finally {

@@ -11,7 +11,7 @@ page.on('pageerror', e => errors.push(e.message));
 await page.route('**/api/spherex-review/*', async route => {
   const body = route.request().postDataJSON();
   const op = new URL(route.request().url()).pathname.split('/').at(-1);
-  assert(['context', 'queue', 'queue-count', 'analyze'].includes(op), 'Unexpected database write');
+  assert(['context', 'queue', 'queue-count', 'analyze', 'motion-context'].includes(op), 'Unexpected database write');
   const fulfill = (payload, status = 200) => route.fulfill({status, contentType: 'application/json',
     body: JSON.stringify({ok: status === 200, ...payload})});
   if (op === 'queue') return fulfill({queue_filter_version: queueFilterVersion,
@@ -61,8 +61,10 @@ async function finish(fit, outcome = 'ok') {
   await until(() => fit.done, 'Fit did not finish');
 }
 try {
-  await page.goto(origin + '/spherex-autotype?mock=1');
+  await page.goto(origin + '/spherex-autotype?workspace=1&mock=1');
   await page.waitForFunction(() => !document.querySelector('#load').disabled);
+  // Keep the synthetic run independent of external imaging requests.
+  await page.locator("#motion-autoload").evaluate(input => { input.checked = false; });
   assert.equal(fits.length, 0, 'Opening the page must not start fitting');
   await cached(0);
   await page.locator('#load').click();

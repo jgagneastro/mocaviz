@@ -39,17 +39,28 @@ Start the production entry point:
 python app.py
 ```
 
-Then open `http://127.0.0.1:8050/`. A network-free page check can use
-`http://127.0.0.1:8050/bd-colors?mock=1`.
+Then open `http://127.0.0.1:8050/`. The local server uses the production WSGI entry point.
 
 MOCAviz is tested with Python 3.11+.
+
+## Bilingual directory and collaborator access
+
+The production entry point loads the directory and tools at both / and /js/.
+Use ?lang=fr for French and ?mode=full for advanced controls. The simplified
+explorers query the public schema. Browser preferences contain display settings.
+
+Use the Collaborator access link to open /team/ over HTTPS. The browser sends
+HTTP authentication within the team path. The server verifies the collaborators
+account against MySQL before listing the private pages or loading results.
+GNIRS and Legacy RV use /team/gnirs-planner and /team/legacy-radial-velocities.
+Use a private browsing session on shared computers and close all its windows
+when finished. Keep database credentials out of links, bookmarks and logs.
 
 ## SPHEREx autotype and visual quality review
 
 The /spherex-autotype and /spherex-review pages support SPIFF, SPIFFStacker and
-SUBLIMEaperture spectra directly from MOCAdb. They accept URL credentials only,
-require management credentials for database changes, and render figures in the
-browser without server file output. See [usage, security and deployment
+SUBLIMEaperture spectra directly from MOCAdb. Use the sign-in dialog for each tab. Database changes require management access.
+Figures render in the browser without server file output. See [usage, security and deployment
 instructions](docs/spherex-review.md), including the proxy logging/buffering
 settings needed to retain the no-file-write contract in production.
 

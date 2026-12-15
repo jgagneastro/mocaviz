@@ -12867,6 +12867,17 @@ def _companion_explorer_common_ctes(
     include_companion_rows: bool = True,
     include_overlay_rows: bool | None = None,
 ) -> tuple[str, dict[str, Any]]:
+    # A companion row already supplies the parent ID. Joining its adopted
+    # measurements directly allows the indexed scan to stop at the requested
+    # limit. The overlay joins still use their distinct set of host IDs.
+    direct = include_companion_rows and include_overlay_rows is False
+
+    def parent_rows(table: str, alias: str) -> str:
+        if direct:
+            return f"FROM {table} {alias}"
+        return (f"FROM relevant_oids ro STRAIGHT_JOIN {table} {alias} "
+                f"ON {alias}.moca_oid = ro.moca_oid")
+
     params: dict[str, Any] = {}
     ctes: list[str] = []
     private_db = _is_private_db(dict(args))
@@ -12904,7 +12915,7 @@ def _companion_explorer_common_ctes(
         )
     """)
     if _db_table_exists(conn, "data_distances"):
-        ctes.append("""
+        ctes.append(f"""
             selected_distances AS (
                 SELECT
                     dd.moca_oid,
@@ -12913,9 +12924,7 @@ def _companion_explorer_common_ctes(
                     dd.distance_pc_unc_pos,
                     dd.distance_pc_unc_neg,
                     COALESCE(dd.photometric_estimate, 0) AS photometric_estimate
-                FROM relevant_oids ro
-                STRAIGHT_JOIN data_distances dd
-                    ON dd.moca_oid = ro.moca_oid
+                {parent_rows('data_distances', 'dd')}
                 WHERE dd.adopted = 1
                     AND COALESCE(dd.ignored, 0) = 0
                     AND dd.distance_pc IS NOT NULL
@@ -12996,7 +13005,7 @@ def _companion_explorer_common_ctes(
         ))
 
     if _db_table_exists(conn, "data_object_ages"):
-        ctes.append("""
+        ctes.append(f"""
             object_age AS (
                 SELECT
                     doa.moca_oid,
@@ -13005,9 +13014,7 @@ def _companion_explorer_common_ctes(
                     doa.age_myr_unc_pos,
                     doa.age_myr_unc_neg,
                     COALESCE(doa.bibcode, doa.moca_pid, doa.origin) AS age_source_detail
-                FROM relevant_oids ro
-                STRAIGHT_JOIN data_object_ages doa
-                    ON doa.moca_oid = ro.moca_oid
+                {parent_rows('data_object_ages', 'doa')}
                 WHERE doa.adopted = 1
                     AND COALESCE(doa.ignored, 0) = 0
                     AND doa.age_myr IS NOT NULL
@@ -13068,9 +13075,7 @@ def _companion_explorer_common_ctes(
                     cbs.best_hyp,
                     cbs.best_ya,
                     cbs.observables
-                FROM relevant_oids ro
-                STRAIGHT_JOIN calc_banyan_sigma cbs
-                    ON cbs.moca_oid = ro.moca_oid
+                {parent_rows('calc_banyan_sigma', 'cbs')}
                 JOIN active_banyan_model abm
                     ON abm.moca_bsmdid = cbs.moca_bsmdid
                 WHERE cbs.max_observables = 1

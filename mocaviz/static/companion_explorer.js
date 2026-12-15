@@ -263,7 +263,7 @@ function readCompanionUrlState() {
     params.get("use_photometric_distances") ?? params.get("photometric_distances") ?? params.get("phot_dist"),
     false,
   );
-  cexEl["cex-max-rows"].value = params.get("max_rows") || params.get("limit") || "80000";
+  cexEl["cex-max-rows"].value = params.get("max_rows") || params.get("limit") || "2500";
   setCompanionHighlightCids(parseCidList(params.get("cids") || params.get("moca_cid") || params.get("cid") || ""), { quiet: true });
   setExoplanetHighlightIds(parseTokenList(params.get("highlight_exoplanets") || params.get("exoplanet_ids") || ""), { quiet: true });
   updateCompanionProbabilityReadout();
@@ -360,7 +360,7 @@ function companionLayerParams(layer) {
   params.set("layer", layer);
   if (cexEl["cex-use-photometric-distances"].checked) params.set("use_photometric_distances", "1");
   if (layer === "companions") {
-    params.set("max_rows", cexEl["cex-max-rows"].value || "80000");
+    params.set("max_rows", cexEl["cex-max-rows"].value || "2500");
     params.set("x", cexEl["cex-x-axis"].value);
     params.set("y", cexEl["cex-y-axis"].value);
     params.set("xlog", cexEl["cex-x-log"].checked ? "1" : "0");
@@ -1126,6 +1126,13 @@ function renderCompanionSummary(rows, plottable, exoplanets = [], plottableExopl
     ? `, ${plottableTessCandidates.length.toLocaleString()} TESS candidates`
     : "";
   cexEl["cex-summary"].textContent = `${plottedText}${exoplanetText}${tessText} plotted; ${filtered.toLocaleString()} of ${total.toLocaleString()} companions filtered${exoplanetsEnabled() ? `; ${exoplanetFiltered.toLocaleString()} of ${exoplanetTotal.toLocaleString()} exoplanets filtered` : ""}${tessCandidatesEnabled() ? `; ${tessFiltered.toLocaleString()} of ${tessTotal.toLocaleString()} TESS candidates filtered` : ""}${highlightedTotal ? `; ${highlightedTotal} highlighted` : ""}`;
+  if (cexState.payload?.meta?.truncated) {
+    const limit=Number(cexState.payload.meta.max_rows).toLocaleString(document.documentElement.lang);
+    const hint=document.documentElement.lang==="fr"
+      ? "Limite de "+limit+" compagnons atteinte. Augmentez le nombre maximal de lignes pour en afficher davantage."
+      : "Limit of "+limit+" companions reached. Increase the maximum rows to see more.";
+    cexEl["cex-summary"].textContent+=" · "+hint;
+  }
   cexEl["cex-subtitle"].textContent = `${axisSpec(cexEl["cex-x-axis"].value).label} vs ${axisSpec(cexEl["cex-y-axis"].value).label}${cache ? ` (${cache})` : ""}`;
 }
 
@@ -1550,7 +1557,7 @@ function updateCompanionUrl() {
     params.delete("highlight_exoplanets");
     params.delete("exoplanet_ids");
   }
-  params.set("max_rows", cexEl["cex-max-rows"].value || "80000");
+  params.set("max_rows", cexEl["cex-max-rows"].value || "2500");
   window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
 }
 

@@ -189,7 +189,7 @@ def fit_options(body):
 
 
 def credentials():
-    """URL aliases, or headers populated from the page URL; never environment."""
+    """Require explicit request credentials. The web client supplies headers."""
     def supplied(keys, header):
         values = [request.args[k] for k in keys if k in request.args]
         if request.headers.get(header) is not None:
@@ -201,9 +201,9 @@ def credentials():
     password = supplied(("pwd", "password"), "X-MOCA-Password")
     database = supplied(("dbase", "db", "database"), "X-MOCA-Database")
     if user not in {"collaborators", "management"} or not password:
-        raise ReviewError("Open this page with collaborator or management credentials in its URL.", 403)
+        raise ReviewError("Sign in with a collaborator or management account.", 403)
     if database != PRIVATE_DB:
-        raise ReviewError("These tools require dbase=mocadb_private_tables in the URL.", 403)
+        raise ReviewError("The review tools require the private database.", 403)
     if request.args.get("host", "mocadb.ca") != "mocadb.ca" or request.args.get("port", "3306") != "3306":
         raise ReviewError("These tools connect only to mocadb.ca:3306.", 403)
     return {"user": user, "password": password, "database": database}
@@ -233,7 +233,7 @@ def connection(auth):
 
 def require_management(auth):
     if auth["user"] != "management":
-        raise ReviewError("Database changes require management credentials supplied in the URL.", 403)
+        raise ReviewError("Database changes require management access.", 403)
 
 
 def seal(auth, kind, data, lifetime=900):

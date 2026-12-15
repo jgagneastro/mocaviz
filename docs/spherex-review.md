@@ -11,28 +11,14 @@ T3_ext, local figures, OCR, sidecar JSONs, or local CNN weights.
 
 ## Open a page
 
-Use the same account/database parameter names as the other mocaviz pages:
+Visit /spherex-review or /spherex-autotype over HTTPS and sign in using the
+dialog. Append ordinary selection parameters such as ?lane=spiffstacker to
+a link. Keep all credentials out of query strings, fragments and bookmarks.
 
-    /spherex-review?lane=spiffstacker#user=collaborators&pwd=URL_ENCODED_PASSWORD&dbase=mocadb_private_tables
-
-For database submissions, supply user=management and that account's password.
-Encode the password using URLSearchParams or percent-encoding (especially &, #,
-+, % and =). Existing ?user=...&pwd=...&dbase=... URLs also work.
-
-The fragment (#) form is preferred: the browser never sends the fragment to the
-web server. Query-string credentials necessarily reach the initial web request
-and may be recorded by an upstream proxy unless its logging is disabled.
-
-The supplied URL is kept unchanged on load, including credentials in either
-the query string or fragment, so refreshing can reuse them. Credentials are
-also read into tab memory. API requests carry them in
-X-MOCA-User, X-MOCA-Password and X-MOCA-Database headers over HTTPS. No cookies,
-localStorage, sessionStorage, environment fallback, saved config, database
-connection pool, application session, or credential cache is used by these
-tools. Unlike those storage mechanisms, the URL remains visible and may be
-saved in browser history or bookmarks; do not share credential-bearing links.
-Quit clears the in-memory credentials and review data, but leaves the supplied
-URL intact. Refreshing starts a new review session with submissions disabled.
+The browser holds the credentials in tab memory and sends them to the same
+origin in the X-MOCA-User, X-MOCA-Password and X-MOCA-Database headers.
+Quit clears the credentials and review data. A reload requires a fresh sign-in
+and starts with submissions disabled.
 
 Only mocadb.ca:3306 and mocadb_private_tables are accepted. Collaborators can
 read spectra and calculate fits. The API authenticates the supplied account
@@ -40,7 +26,7 @@ against the database for every request. Management credentials are required for
 preview, submission, bad-pixel changes and undo; hiding buttons is not the
 authorization boundary. No management/collaborator password is shipped in code.
 
-A synthetic, fully offline demo is available at /spherex-review?mock=1.
+A synthetic, fully offline demo is available at /spherex-review?workspace=1&mock=1.
 Demo requests can never write, even if management credentials are also supplied.
 
 ### Open one spectrum
@@ -324,12 +310,12 @@ Run without production credentials:
 
 With a local mocaviz server:
 
-    node scripts/chromium_probe.mjs --url 'http://127.0.0.1:8050/spherex-review?mock=1' --wait-js "document.querySelector('#plot')?.data?.length > 0" --expect-count '#classifications button==19'
+    node scripts/chromium_probe.mjs --url 'http://127.0.0.1:8050/spherex-review?workspace=1&mock=1' --wait-js "document.querySelector('#plot')?.data?.length > 0" --expect-count '#classifications button==19'
     node tests/spherex_review_browser.mjs http://127.0.0.1:8050
     node tests/spherex_review_prefetch_browser.mjs http://127.0.0.1:8050
 
 The browser regression test intercepts every API call and uses only synthetic
-reads or simulated writes. It checks query/fragment URL retention and reload,
+reads or simulated writes. It checks header-only sign-in and reload,
 absence of cookies and Web Storage, immediate transitions, pending counts, numpad decisions, failure
 recovery, retry, undo, object links and quitting with queued requests.
 

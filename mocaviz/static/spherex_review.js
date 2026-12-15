@@ -1,8 +1,8 @@
 (() => {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const auth = window.__spherexURLAuth || {};
-  delete window.__spherexURLAuth;
+  const auth = {user:"",password:"",database:"mocadb_private_tables"};
+  const loginText=(en,fr)=>document.documentElement.lang==="fr"?fr:en;
   const params = new URLSearchParams(location.search);
   const demo = params.get("mock") === "1";
   const base = new URL("./", location.href);
@@ -217,7 +217,7 @@
       current?.read_only ? "Read-only spectrum: outside SPIFF, SPIFFStacker and SUBLIMEaperture. Template fitting is available; database writes are disabled." :
       writable() ? "Choose a quality label to submit and advance immediately. Undo restores the last decision." :
       context?.can_write ? "Enable submissions to classify. Preview is available without enabling writes." :
-      "Read-only access. Management URL credentials are required to submit.";
+      "Read-only access. Management access is required to submit.";
     motionReview.update();
     scheduleAutoNextBatch();
   }
@@ -232,7 +232,7 @@
     const timeout = campaignFit ? null : setTimeout(() => controller.abort(), 90000);
     try {
       const url = new URL("api/spherex-review/" + operation, base);
-      // URL-supplied credentials travel in headers, never repeated API URLs.
+      // The tab sends credentials to this origin in request headers only.
       const headers = {"Content-Type": "application/json"};
       if (!demo) {
         headers["X-MOCA-User"] = auth.user || "";
@@ -240,7 +240,7 @@
         headers["X-MOCA-Database"] = auth.database || "";
       }
       const response = await fetch(url, {method: "POST", headers, body: JSON.stringify({...body, mock: demo}),
-        signal: controller.signal, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer"});
+        signal: controller.signal, cache: "no-store", credentials: "omit", redirect:"error", referrerPolicy: "no-referrer"});
       const payload = await response.json();
       if (!response.ok || !payload.ok) {
         const failure = new Error(payload.error || "Request failed.");
@@ -871,7 +871,7 @@
     $("matches").replaceChildren(); $("stored").textContent = ""; $("preview-output").textContent = "";
     $("object-title").textContent = "Review session closed"; $("object-meta").textContent = "";
     $("position").textContent = ""; $("best-type").textContent = ""; $("fit-detail").textContent = ""; showTypePosterior(null);
-    error(""); status("Review data and in-memory credentials cleared. Credentials remain in the address bar; close the tab to hide them.");
+    error(""); status("Review data and credentials cleared. Reload to sign in again.");
     document.querySelectorAll("button,input,select,textarea").forEach((el) => el.disabled = true);
     $("submitting").textContent = "Session closed";
     updateCacheStatus();
@@ -979,7 +979,7 @@
     if (!closed && (pendingCount() || failedCount() || motionReview.pending())) { event.preventDefault(); event.returnValue = ""; }
   });
   document.addEventListener("keydown", (event) => {
-    if (closed || event.repeat) return;
+    if (closed || event.repeat || $("review-login")?.open) return;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName) || event.target.isContentEditable) return;
     const k = event.key.toLowerCase();
     if ((event.ctrlKey || event.metaKey) && k === "z") { event.preventDefault(); undoLast(); return; }
@@ -1048,8 +1048,7 @@
     }
     updateControls();
     try {
-      if (auth.host !== "mocadb.ca" || auth.port !== "3306") throw new Error("These tools connect only to mocadb.ca:3306.");
-      context = await api("context");
+      context = context || await api("context");
       const nativeAvailable = context.can_write && (context.queue_filter_version ?? 0) >= 24;
       for (const option of document.querySelectorAll('option[value="moshpit"]'))
         option.hidden = option.disabled = !nativeAvailable;
@@ -1074,9 +1073,44 @@
       status("Ready. Choose a sample, then select Load spectrum / queue [Alt+L].");
       updateControls();
     } catch (e) {
-      $("access").textContent = "Credentials required"; status("Open the original credential-bearing URL to begin.");
+      $("access").textContent = "Credentials required"; status(loginText("Sign in to begin.", "Connectez-vous pour commencer."));
       error(e.message); updateControls();
     }
   }
-  start();
+  function requestAccess() {
+    const login=$("review-login");
+    const form=login.querySelector("form");
+    const submit=$("review-sign-in");
+    $("review-login-hint").textContent=loginText(
+      "Sign in with your MOCAdb account to review spectra. Access ends when you reload or close the tab.",
+      "Connectez-vous à MOCAdb pour examiner les spectres. L’accès prend fin lorsque vous rechargez ou fermez cet onglet.");
+    $("review-user-label").textContent=loginText("Username","Nom d’utilisateur");
+    $("review-pass-label").textContent=loginText("Password","Mot de passe");
+    submit.textContent=loginText("Sign in","Se connecter");
+    login.addEventListener("cancel",event=>event.preventDefault());
+    form.addEventListener("submit",async event=>{
+      event.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled=true;
+      $("review-error").textContent="";
+      auth.user=$("review-user").value.trim();
+      auth.password=$("review-pass").value;
+      $("review-pass").value="";
+      try {
+        context=await api("context");
+        form.reset();
+        login.close();
+        await start();
+      } catch {
+        auth.user=auth.password="";
+        $("review-error").textContent=loginText("Unable to sign in. Check your account and try again.","Connexion impossible. Vérifiez vos identifiants et réessayez.");
+        $("review-pass").focus();
+      } finally {
+        submit.disabled=false;
+      }
+    });
+    login.showModal();
+  }
+  if (demo) start();
+  else requestAccess();
 })();
