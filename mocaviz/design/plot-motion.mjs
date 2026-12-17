@@ -7,7 +7,7 @@ let pair;
 function group(eye){
   const controls=[];
   const pose={yaw:Math.atan2(eye.y,eye.x),tilt:Math.atan2(eye.z,Math.hypot(eye.x,eye.y))};
-  const motion=orbit(pose,{onRotationChange:running=>controls.forEach(input=>labelRotation(input,running))});
+  const motion=orbit(pose,{onRotationChange:()=>controls.forEach(input=>labelRotation(input,motion.automatic))});
   return {motion,controls};
 }
 
@@ -81,7 +81,7 @@ export function plotMotion(g) {
     box.hidden=!shown;
     if(shown&&visible){
       detach??=motion.attach(paint);
-      labelRotation(auto,motion.rotating);
+      labelRotation(auto,motion.automatic);
     }else{
       detach?.();detach=null;
     }

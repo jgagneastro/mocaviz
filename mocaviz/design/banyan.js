@@ -50,7 +50,7 @@ function paintTarget(ctx,project,shape){
  ctx.stroke();ctx.restore()
 }
 let last,kind='uvw',zoom=true
-const motion=orbit(undefined,{onRotationChange:running=>labelRotation(document.getElementById('b-rotate'),running)})
+const motion=orbit(undefined,{onRotationChange:()=>labelRotation(document.getElementById('b-rotate'),motion.automatic)})
 export function compare(host,result){
  last?.()
  const matches=result.matches
@@ -59,7 +59,7 @@ export function compare(host,result){
  const pct=x=>x===0?'0%':x<.01?x.toExponential(1)+'%':n(x,2)+'%'
  host.innerHTML=`<div class="b-models" role="group" aria-label="Associations">${matches.map((r,i)=>`<button data-model="${i}">${esc(r.hypothesis)} <b>${pct(r.probability_pct)}</b></button>`).join('')}</div>
  ${tabs(views,kind)}<div id="model-space"></div><div class="match-note"></div>
- <div class="b-camera">${check('b-rotate',t('Auto rotate','Rotation automatique'),motion.rotating)}${check('b-wheel',t('Wheel zoom','Zoom à la molette'),zoom)}
+ <div class="b-camera">${check('b-rotate',t('Auto rotate','Rotation automatique'),motion.automatic)}${check('b-wheel',t('Wheel zoom','Zoom à la molette'),zoom)}
  <button id="b-reset">${t('Reset','Réinitialiser')}</button></div>`
  const $=s=>host.querySelector(s),box=$('#model-space')
  let selected=0,panel,draw,outline,amount=1
@@ -104,7 +104,7 @@ export function compare(host,result){
  host.querySelectorAll('[data-model]').forEach(b=>b.onclick=()=>{selected=Number(b.dataset.model);show()})
  host.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{kind=b.dataset.tab;show()})
  $('#b-reset').onclick=()=>{if(panel)motion.reset();show()}
- labelRotation($('#b-rotate'),motion.rotating)
+ labelRotation($('#b-rotate'),motion.automatic)
  $('#b-rotate').onchange=e=>motion.setAuto(e.target.checked)
  $('#b-wheel').onchange=e=>zoom=e.target.checked
  show()

@@ -11,7 +11,7 @@ export function threeMotion(saved={}) {
   const motion=orbit(direction,{
     speed:-.065,
     active:()=>panels.some(panel=>panel.isVisible),
-    onRotationChange:running=>flags.forEach(input=>labelRotation(input,running))
+    onRotationChange:()=>flags.forEach(input=>labelRotation(input,motion.automatic))
   });
 
   function bind(panel,pick) {

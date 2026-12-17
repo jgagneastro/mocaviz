@@ -17,7 +17,7 @@ export function orbitControls(container,motion,onZoom) {
   const [auto,wheel]=box.querySelectorAll('input');
   auto.onchange=()=>motion.setAuto(auto.checked);
   wheel.onchange=()=>onZoom(wheel.checked);
-  labelRotation(auto,motion.rotating);
+  labelRotation(auto,motion.automatic);
   container.prepend(box);
   return {box,auto,wheel};
 }

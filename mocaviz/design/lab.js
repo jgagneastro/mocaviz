@@ -28,7 +28,7 @@ const title=brown?t('Ultracool dwarfs','Naines ultrafroides'):aid==='BPMG'?t('β
 const byId=new Map(rows.map(r=>[r.id,r]))
 let selected=new Set(),lasso=false,only=false,wheel=true,wide=false,models=true,field=!gaia,graphs=[],sample=rows,shown=rows
 let pick=byId.get(+oid)||byId.get(brown?602:3674)||rows[0],page=0
-const motion=orbit(undefined,{onRotationChange:running=>labelRotation($('#rotate'),running)})
+const motion=orbit(undefined,{onRotationChange:()=>labelRotation($('#rotate'),motion.automatic)})
 const ranges=new Map(),parts={},cameras={},contours={}
 if(!brown)for(const kind of ['xyz','uvw']){
  parts[kind]=modelFor(kind,data).parts
@@ -196,7 +196,7 @@ function render(){
  zone.className=multi?'lab-grid':view==='pair'?'lab-pair':''
  zone.innerHTML=keys.map(k=>`<div>${multi?`<button data-expand="${k}">${choices[k]} ↗</button>`:''}<div class="lab-panel" id="chart-${k}" data-panel="${k}">${sky.includes(k)?`<canvas aria-label="${k.toUpperCase()}" id="sky-${k}"></canvas><strong>${k.toUpperCase()} · ${k==='xyz'?'pc':'km/s'}</strong>`:''}</div></div>`).join('')
  $('#export-chart').hidden=!!sky.length
- $('#legend').innerHTML=(sky.length?button('minus','−')+button('plus','+')+check('rotate',t('Auto rotate','Rotation automatique'),motion.rotating)+check('wheel',t('Wheel zoom','Zoom à la molette'),wheel):'')+
+ $('#legend').innerHTML=(sky.length?button('minus','−')+button('plus','+')+check('rotate',t('Auto rotate','Rotation automatique'),motion.automatic)+check('wheel',t('Wheel zoom','Zoom à la molette'),wheel):'')+
  (keys.length>sky.length?check('overlay',brown?t('Uncertainties','Incertitudes'):gaia?t('Sequences','Séquences'):t('Models','Modèles'),models)+
  (gaia||keys.includes('cmd')?check('field',t('Field stars','Étoiles du champ'),field):'')+button('extent',t('Fit all points','Tout afficher')):'')+button('reset',t('Reset view','Réinitialiser la vue'))
  $('#note').textContent=(data.missing_target?t('No matching measurements for the requested star. ','Aucune mesure correspondante pour l’étoile demandée. '):'')+(data.truncated?t('Row limit reached. ','Limite de lignes atteinte. '):'')+(brown?t('2MASS J and Kₛ with adopted spectral types from M7 onward.','Mesures 2MASS J et Kₛ avec types spectraux adoptés à partir de M7.'):t('Each panel shows only objects with the required measurements. The lasso links them by OID.','Chaque panneau affiche les objets ayant les mesures requises. Le lasso les relie par leur OID.'))
@@ -208,7 +208,7 @@ function render(){
    g.kind=k;graphs.push(g);$('#chart-'+k).points=g.points
  }
  if(sky.length){
-  labelRotation($('#rotate'),motion.rotating)
+  labelRotation($('#rotate'),motion.automatic)
   $('#rotate').onchange=e=>motion.setAuto(e.target.checked)
   $('#wheel').onchange=e=>wheel=e.target.checked
   $('#plus').onclick=()=>graphs.forEach(g=>g.zoom(1.35))

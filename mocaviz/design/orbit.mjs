@@ -1,5 +1,5 @@
 // A linked set of plots shares a single orientation, clock and release velocity.
-// spinRate === 0 means rest. autoRotate === false means the user pressed Pause.
+// Auto-rotation chooses the idle motion. A new flick can coast with it off.
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 
 export function orbit(camera={yaw:1.11,tilt:.34},{
@@ -11,11 +11,16 @@ export function orbit(camera={yaw:1.11,tilt:.34},{
   const views=new Set();
   let enabled=true,id=0,prev=null,held=null,vy=0,vp=0;
   const tilt=v=>clamp(v,-Math.PI/2,Math.PI/2);
-  const rotating=()=>camera.autoRotate && (camera.spinRate!==0 || vy!==0 || vp!==0);
-  let reported=rotating();
+  const rotating=()=>((camera.autoRotate||camera.coasting===true)&&camera.spinRate!==0)||vy!==0||vp!==0;
+  // The checkbox follows the automatic drive, not a hand-driven coast.
+  const automatic=()=>camera.autoRotate&&rotating();
+  let reported=rotating(),reportedAuto=automatic();
   function notify(){
     const running=rotating();
-    if(running!==reported){reported=running;onRotationChange(running);}
+    if(running!==reported||automatic()!==reportedAuto){
+      reported=running;reportedAuto=automatic();
+      onRotationChange(running);
+    }
   }
   function stop(){
     if(id)cancelAnimationFrame(id);
@@ -78,11 +83,12 @@ export function orbit(camera={yaw:1.11,tilt:.34},{
     if(e){
       // A completed click has zero velocity. Keep it distinct from a cancelled
       // gesture, which has no release and keeps the prior sustained rate.
-      const tail=click||!camera.autoRotate?0:clamp((110-(e.timeStamp-held.time))/55,0,1);
+      const tail=click?0:clamp((110-(e.timeStamp-held.time))/55,0,1);
       vy*=tail;vp*=tail;
       if(Math.abs(vy)<=.015)vy=0;
       if(Math.abs(vp)<=.015)vp=0;
       camera.spinRate=clamp(vy,-.32,.32);
+      camera.coasting=!camera.autoRotate&&camera.spinRate!==0;
       vy-=camera.spinRate;
     }else vy=vp=0;
     held=null;prev=null;notify();kick();
@@ -92,15 +98,16 @@ export function orbit(camera={yaw:1.11,tilt:.34},{
     held=null;vy=vp=0;stop();notify();kick();
   }
   function reset(){
-    Object.assign(camera,home,{spinRate:speed,autoRotate:true});clear();draw();
+    Object.assign(camera,home,{spinRate:speed,autoRotate:true,coasting:false});clear();draw();
   }
   function setAuto(value){
+    camera.coasting=false;
     camera.autoRotate=!!value;
     if(value&&camera.spinRate===0)camera.spinRate=speed;
     clear();
   }
   function rest(){
-    camera.spinRate=0;clear();
+    camera.coasting=false;camera.spinRate=0;clear();
   }
   function enable(value){
     enabled=!!value;
@@ -121,5 +128,5 @@ export function orbit(camera={yaw:1.11,tilt:.34},{
   }
   if(render)attach(render);
   return {camera,attach,draw,grab,drag,release,reset,enable,destroy,setAuto,rest,
-    get rotating(){return rotating();},get held(){return !!held;}};
+    get automatic(){return automatic();},get rotating(){return rotating();},get held(){return !!held;}};
 }
