@@ -171,6 +171,7 @@ def _is_cacheable_api_request() -> bool:
         and not getattr(g, "linking", False)
         and request.endpoint not in {"legacy_radial_velocities_options","legacy_radial_velocities_data",
                                      "auth_context", "moca_session_status"}
+        and request.blueprint != "scenes"
         and request.blueprint not in {"gnirs_planner", "gnirs_planner_compat"}
         and request.blueprint not in {"spectrum_compare", "spectrum_compare_compat"}
         and request.blueprint not in {"spherex_review", "spherex_review_compat"}

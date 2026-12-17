@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dust Explorer · MoCAViz</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/scene-assets/dust/icon.svg">
+<link rel="stylesheet" href="/scene-assets/dust/style.css?v=14arms">
+
+<script type="module" src="/scene-assets/dust/viewer.js?v=14arms"></script>
+<script src="/scene-assets/embed.js"></script></head>
+<body>
+<svg aria-hidden="true" width="0" height="0" class="defs" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v.4"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="m9 15 6-6M8 10l-3 3a4.3 4.3 0 0 0 6 6l3-3m-4-8 3-3a4.3 4.3 0 0 1 6 6l-3 3"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-reset" viewBox="0 0 24 24"><path d="M4.5 5v5h5M4.5 10A8 8 0 1 1 6 17"/></symbol>
+<symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+<symbol id="i-control" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"/></symbol>
+<symbol id="i-rotate" viewBox="0 0 24 24"><path d="M8 5C4.3 6 2 8 2 11c0 4 4.6 6 10 6s10-2 10-6c0-3-3-5-6-6"/><path fill="currentColor" stroke="none" d="M8 12.4 14 17l-6 4.5z"/></symbol>
+<symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/></symbol>
+</defs></svg>
+<main id="scene" tabindex="0" aria-label="Interactive three-dimensional extinction map. Drag to rotate, scroll to zoom, right-drag to pan, or use the arrow keys. Click to stop rotation and inspect dust.">
+ <canvas id="space"></canvas><canvas id="overlay" aria-hidden="true"></canvas><div id="labels"></div>
+</main>
+<header>
+ <div class="brand">
+  <div class="kicker"><img src="/scene-assets/dust/icon.svg" alt="" width="28" height="28"><span id="credit">Edenhofer + Green</span></div>
+  <h1>Dust Explorer</h1>
+  <div class="sub" id="extent">Galactic XYZ · Reliable coverage</div>
+  <div id="sources" class="glass" role="group" aria-label="Dust map">
+   <button data-map="combined" aria-pressed="true" title="Edenhofer inside 1.25 kpc and reliable Bayestar19 beyond">Edenhofer + Bayestar19</button>
+   <button data-map="edenhofer" aria-pressed="false">Edenhofer</button>
+   <button data-map="bayestar" aria-pressed="false">Bayestar19</button>
+   <button data-map="stilism" aria-pressed="false">STILISM</button>
+  </div>
+  <div id="families" aria-label="Cloud label colours">
+   <span class="wave">Radcliffe Wave</span><span class="split">Split</span>
+  </div>
+ </div>
+ <nav>
+  <button id="about" class="glass" title="About this map" aria-label="About this map"><svg><use href="#i-info"/></svg><span>About</span></button>
+  <button id="copy" class="glass" title="Copy a link to this view" aria-label="Copy view link"><svg><use href="#i-link"/></svg><span>Copy view link</span></button>
+ </nav>
+</header>
+<aside class="glass" id="panel" aria-label="Map controls">
+ <button id="toggle" aria-expanded="true" aria-controls="options"><svg><use href="#i-control"/></svg>Display<svg class="collapse"><use href="#i-minus"/></svg></button>
+ <div id="options">
+  <div id="views" role="group" aria-label="Camera projection">
+    <button data-view="3D" aria-pressed="true">3D</button>
+    <button data-view="XY" aria-pressed="false" title="View from the north Galactic pole">XY</button>
+    <button data-view="XZ" aria-pressed="false" title="View from negative Y">XZ</button>
+    <button data-view="YZ" aria-pressed="false" title="View from positive X">YZ</button>
+  </div>
+  <div id="palettes" role="group" aria-label="Dust colours">
+   <button data-palette="rose" aria-pressed="true">Rose</button>
+   <button data-palette="amber" aria-pressed="false">Amber</button>
+  </div>
+  <div class="slider"><label for="radius">Radius</label><output for="radius" id="out-radius"></output>
+    <input type="range" id="radius" min="50" max="1000" step="10" value="1000"></div>
+  <div id="bay-range" role="group" aria-label="Distance and coverage" hidden>
+    <div id="bay-mode" role="group" aria-label="Bayestar19 coverage">
+      <button data-all="0" title="Converged estimates within their reliable range">Reliable only</button>
+      <button data-all="1" title="Show all published estimates, including unconstrained distances">Full model</button>
+    </div>
+    <button data-pc="1000">1 kpc</button><button data-pc="1250">1.25 kpc</button>
+    <button data-pc="2000">2 kpc</button><button data-pc="3000">3 kpc</button>
+    <button data-pc="5000">5 kpc</button><button data-pc="8000">8 kpc</button>
+    <button data-pc="10000">10 kpc</button><button data-pc="max">Max</button>
+    <label id="stretch-row">Compress distance (asinh)<input type="checkbox" id="stretch" role="switch" checked></label>
+    <div id="bay-note"></div>
+  </div>
+  <div class="slider"><label for="cut" title="Minimum differential extinction">Threshold</label><output for="cut" id="out-cut"></output>
+    <input type="range" id="cut" min="0" max="12" step=".05" value="0.45" aria-label="Minimum differential extinction in magnitudes per kiloparsec"></div>
+  <div class="slider"><label for="opacity">Dust opacity</label><output for="opacity" id="out-opacity"></output>
+    <input type="range" id="opacity" min="0" max="100" step="1" value="68"></div>
+  <div class="switches">
+    <label>Milky Way backdrop<input type="checkbox" role="switch" id="sky" checked></label>
+    <label>Galactic grid<input type="checkbox" role="switch" id="grid" checked></label>
+    <label>Galactic arms<input type="checkbox" role="switch" id="arms" aria-controls="armOptions"></label>
+    <div id="armOptions" hidden>
+      <button id="armView" type="button">Frame 5 kpc · XY</button>
+      <div>Reid et al. (2019) · Dashes extend beyond the parallax sample.</div>
+    </div>
+    <label>Cloud labels<input type="checkbox" role="switch" id="names" checked></label>
+  </div>
+ </div>
+</aside>
+<section id="legend" aria-label="Differential extinction colour scale">
+ <div class="legendname"><b id="legend-title">Differential extinction</b> <span>mag kpc⁻¹</span></div>
+ <div id="scale"></div><div id="ticks"></div><div class="spec"><span id="grid-label">13.7′ × 2.5 pc grid</span><span id="quality" role="status">Refining…</span></div>
+</section>
+<div id="tools" class="glass" role="group" aria-label="View controls">
+ <button id="rotate" aria-label="Pause rotation" aria-pressed="true" title="Pause rotation"><svg><use href="#i-pause"/></svg></button>
+ <button id="reset" aria-label="Reset view" title="Reset view"><svg><use href="#i-reset"/></svg></button>
+ <div></div>
+ <button id="minus" title="Zoom out" aria-label="Zoom out"><svg><use href="#i-minus"/></svg></button>
+ <button id="plus" title="Zoom in" aria-label="Zoom in"><svg><use href="#i-plus"/></svg></button>
+ <button id="full" title="Full screen" aria-label="Full screen"><svg><use href="#i-full"/></svg></button>
+</div>
+<section id="probe" class="glass" aria-label="Selected map cell" hidden>
+ <button class="close" aria-label="Close selection"><svg><use href="#i-x"/></svg></button>
+ <h2 id="probe-name">Map cell</h2>
+ <div id="probe-family" hidden></div>
+ <div id="probe-pos"></div>
+ <div id="probe-data"></div>
+ <button id="center"><svg><use href="#i-dot"/></svg>Center here</button>
+</section>
+<footer><span class="desktop">Drag to orbit &nbsp; · &nbsp; Scroll to zoom &nbsp; · &nbsp; Right-drag to pan &nbsp; · &nbsp; Click dust to inspect</span>
+<span class="mobile">Drag to orbit · Pinch to zoom · Tap to inspect</span>
+<a href="https://www.eso.org/public/images/eso0932a/" rel="noreferrer noopener" target="_blank">Sky © ESO / S. Brunier</a></footer>
+<div id="notice" role="status" hidden></div>
+<div id="loading" role="status"><img src="/scene-assets/dust/icon.svg" width="50" alt=""><span>Loading the dust volume…</span></div>
+<dialog id="details" class="glass">
+ <button class="close" aria-label="Close"><svg><use href="#i-x"/></svg></button>
+ <div class="kicker">Galactic XYZ</div><h2>Reading the map</h2>
+ <p>Drag to orbit. Flick to keep spinning in either direction, or hold still before releasing to stop. Use Pause rotation to keep the view from spinning after a flick. Click the map or a cloud name to stop rotation and inspect the dust.</p>
+ <p>The Sun is at the origin. <strong>+X</strong> points toward the Galactic centre, <strong>+Y</strong> points toward Galactic longitude 90°, and <strong>+Z</strong> points toward the north Galactic pole. Rings are 200 pc apart, or 100 pc apart within a 500 pc radius. In 3D the grid lies in XY. The outer ring marks the selected radius.</p>
+ <h3>Comparing maps</h3>
+ <p>Switch maps below the title to keep the same camera and compare a selected point at the same Galactic coordinates. The legend and profile use the active map. The extinction scales are approximately comparable. The radius stays within each map’s coverage. Switching to a smaller volume clears a selection beyond its radius.</p>
+ <p><strong>STILISM</strong> shows the legacy 5 pc reddening cube used in our comparison. Its geometry matches <a href="https://www.aanda.org/articles/aa/pdf/2018/08/aa32832-18.pdf" target="_blank" rel="noreferrer">Lallement et al. (2018)</a>. The local file gives no release number. We use Aᵥ ≈ 3.1 E(B−V). Profiles stop at |Z| = 297.5 pc or 1 kpc from the Sun, whichever comes first.</p>
+ <p><strong>Galactic arms</strong> traces the seven midplane fits from <a href="https://doi.org/10.3847/1538-4357/ab4a11" target="_blank" rel="noreferrer">Reid et al. (2019), Table 2</a> out to 5 kpc from the Sun. Solid lines span the Galactic azimuths sampled by parallaxes. Dashes show extrapolations. These model curves can extend outside the dust coverage. Select <strong>Frame 5 kpc · XY</strong> for a view from +Z. The same distance compression applies to dust and arms.</p>
+ <p><strong>Edenhofer et al. (2024)</strong> shows the <a href="https://zenodo.org/records/10658339" target="_blank" rel="noreferrer">published posterior mean</a> converted to approximate extinction at 540 nm with a factor of 2.8. The resolved density begins at 68.6 pc. Curves start there with the published integrated foreground. The clear centre and the space outside STILISM’s vertical limits indicate missing coverage.</p>
+ <p><strong>Bayestar19</strong> shows the mean from <a href="https://doi.org/10.7910/DVN/2EJ9TX" target="_blank" rel="noreferrer">Green et al. (2019)</a>. <a href="https://arxiv.org/pdf/2412.12244#page=7" target="_blank" rel="noreferrer">Van-Lane et al.</a> used it beyond 1.25 kpc in ChronoFlow. This layer uses Bayestar19 throughout, with Aᵥ ≈ 3.1 × 0.88 × E<sub>B19</sub>. The view opens at 30 kpc. Select <strong>Max</strong> under Display for the complete 59.57 kpc grid. Above 3 kpc the view initially compresses distance using asinh(r / 300 pc). This preserves sky directions and enlarges nearby clouds. Switch off <strong>Compress distance</strong> to judge shapes and separations on a linear XYZ grid. Rings, probes and extinction profiles give physical distances in both modes.</p>
+ <p><strong>Full model</strong> includes all 120 distance samples and all published sightlines. The fitted model extends far beyond the distances constrained by stars. Use <strong>Reliable only</strong> to require convergence and each sightline’s published distance limits. The most distant reliable point is at 20.39 kpc. At 8 kpc just 7.2% of the sky is reliable. At 10 kpc that falls to 0.12%. Blank regions include missing data, especially near the Sun and in the southern sky. Coverage is about 59% at 500 pc, 76% at 1 kpc and 66% at 3 kpc. Each probe reads the native curve in distance modulus. The full curve spans the published distance grid. Teal marks the reliable segment, amber marks less constrained estimates. The volume averages nearby samples, so a probe at a coverage edge may fall outside the reliable range.</p>
+ <p><strong>Edenhofer + Bayestar19</strong> uses the published Edenhofer mean through its last shell at 1,248.1 pc. The gold ring marks that boundary. Beyond it, only reliable Bayestar19 estimates appear. Empty regions can indicate missing coverage. Where both surveys meet, the curve adds only the increase in Bayestar19 extinction beyond the join to the Edenhofer foreground. If the reliable interval begins farther out, the probe shows the native Bayestar19 curve separately. The scales approximate visual extinction. A change in colour or detail near the boundary may come from switching surveys.</p>
+ <h3>Two local dust lanes</h3>
+ <p>Choose <strong>XY</strong> under Display for a face-on view. Teal labels mark clouds associated with the <strong class="wave">Radcliffe Wave</strong> and gold labels mark the <strong class="split">Split</strong>, following <a href="https://arxiv.org/abs/2212.00067" target="_blank" rel="noreferrer">Zucker et al.</a> The two groups extend beyond this view. These labels identify nearby clouds only. The map cannot establish two separate Galactic spiral arms.</p>
+ <p>Colour and opacity trace <strong>differential extinction</strong>, the increase in extinction per kiloparsec. Warm colours show denser dust. <strong>Rose</strong> brings out faint dust and retains colour in bright regions. <strong>Amber</strong> restores the previous 1 kpc view. The legend follows the palette. Changing presets keeps a custom threshold and leaves the measured profile unchanged. The 3D view blends nearby samples. XY, XZ and YZ show orthographic projections through the volume.</p>
+ <p>Click the volume to inspect the strongest sampled cell on a viewing ray. Profiles integrate from the Sun. Cloud labels mark approximate directions and distances for orientation. A chosen map may place the peak elsewhere.</p>
+ <p>For a continuous display, the joined profile adds the increase in reliable Bayestar19 beyond the boundary wherever possible. MOCAdb photometry instead uses the full Bayestar19 column above 1,250 pc. Use the database correction when comparing magnitudes.</p>
+ <p class="credit"><a href="https://www.eso.org/public/images/eso0932a/" target="_blank" rel="noreferrer">Milky Way panorama © ESO / S. Brunier</a></p>
+</dialog>
+<dialog id="manual" class="glass"><button class="close" aria-label="Close"><svg><use href="#i-x"/></svg></button><h2>Share this view</h2><p>Copy this address to share the current camera and filters.</p><input id="share-url" readonly aria-label="View URL"></dialog>
+<noscript>Enable JavaScript to explore the dust map.</noscript>
+</body></html>

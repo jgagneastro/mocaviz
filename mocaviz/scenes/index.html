@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="robots" content="noindex,nofollow,noarchive" />
+    <meta name="referrer" content="no-referrer" />
+    <title>BANYAN Space Explorer</title>
+    <link rel="stylesheet" href="/scene-assets/style.css?arms=1" />
+  <script src="/scene-assets/embed.js"></script></head>
+  <body>
+    <svg aria-hidden="true" class="sprites" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="searchIcon" viewBox="0 0 24 24">
+        <circle cx="10.5" cy="10.5" r="6.7" />
+        <path d="m16 16 5 5" />
+      </symbol>
+      <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6" /></symbol>
+      <symbol id="funnel" viewBox="0 0 24 24"><path d="M3 4h18l-7 9v5l-4 2v-7z" /></symbol>
+      <symbol id="tune" viewBox="0 0 24 24">
+        <path d="M3 7h5m4 0h9M3 17h10m4 0h4" />
+        <circle cx="10" cy="7" r="2.4" />
+        <circle cx="15" cy="17" r="2.4" />
+      </symbol>
+      <symbol id="pauseIcon" viewBox="0 0 24 24">
+        <path stroke-width="3.4" d="M8 5v14M16 5v14" />
+      </symbol>
+      <symbol id="playIcon" viewBox="0 0 24 24">
+        <path fill="currentColor" d="M6 4l13 8-13 8z" />
+      </symbol>
+      <symbol id="fit" viewBox="0 0 24 24">
+        <path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5" />
+        <circle cx="12" cy="12" r="3" />
+      </symbol>
+      <symbol id="sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+      </symbol>
+      <symbol id="target" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8" />
+        <circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" />
+        <path d="M12 1v5m0 12v5M1 12h5m12 0h5" />
+      </symbol>
+      <symbol id="expandIcon" viewBox="0 0 24 24">
+        <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" />
+      </symbol>
+      <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+      <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></symbol>
+      <symbol id="clockIcon" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 6v6l4 2.5" />
+      </symbol>
+      <symbol id="directionIcon" viewBox="0 0 24 24">
+        <path d="M4 12h16m-6-6 6 6-6 6M4 7v10" />
+      </symbol>
+      <symbol id="question" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M9 9a3 3 0 1 1 5 2.3c-1 .8-2 1.2-2 2.7M12 17h.01" />
+      </symbol>
+      <symbol id="resetIcon" viewBox="0 0 24 24">
+        <path d="M3.5 11a8.4 8.4 0 1 1 2 7M3.5 5v6H9" />
+      </symbol>
+    </svg>
+    <header>
+      <h1 aria-label="BANYAN Space Explorer">
+        <svg class="mark" viewBox="0 0 42 42" aria-hidden="true">
+          <g transform="rotate(-32 21 21)">
+            <ellipse cx="21" cy="21" rx="20" ry="9" />
+            <ellipse cx="21" cy="21" rx="12" ry="16" />
+            <circle cx="21" cy="21" r="3.2" fill="currentColor" />
+            <circle cx="39.7" cy="17.9" r="2.4" fill="#fff" stroke="none" />
+          </g></svg
+        ><span>BANYAN</span>
+        <span class="subtitle">Space Explorer</span>
+      </h1>
+      <div class="search" id="searchBox">
+        <svg><use href="#searchIcon" /></svg>
+        <input
+          id="search"
+          type="search"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="Find an association by name or ID"
+          placeholder="Find a group…"
+          role="combobox"
+          aria-controls="results"
+          aria-expanded="false"
+          aria-autocomplete="list"
+        />
+        <kbd>/</kbd>
+        <div id="results" class="glass" role="listbox" hidden></div>
+      </div>
+      <div class="end">
+        <label class="select" title="Choose a model set"
+          ><span>Model set</span><strong id="setName">Loading…</strong><svg><use href="#down" /></svg
+          ><select id="sets" aria-label="Model set"></select
+        ></label>
+        <button id="help" title="How to explore" aria-label="How to explore">
+          <svg><use href="#question" /></svg>
+        </button>
+      </div>
+    </header>
+    <main id="map">
+      <canvas id="sky" aria-hidden="true"></canvas>
+      <div id="poles" aria-hidden="true"></div>
+      <div id="dustLayer" aria-hidden="true" hidden></div>
+      <canvas id="reference" aria-hidden="true"></canvas>
+      <canvas id="density" aria-hidden="true"></canvas>
+      <canvas
+        id="view"
+        tabindex="0"
+        aria-label="Heliocentric Galactic XYZ in parsecs. Drag to orbit, scroll to zoom, Shift-drag to pan. Shift-click or tap to select and center a group. Search to zoom to it."
+      ></canvas>
+      <div class="northwest">
+        <div class="map-controls">
+          <div id="spaces" class="seg glass" aria-label="Coordinate space" role="group">
+            <button id="spaceXYZ" aria-pressed="true" title="Galactic position in parsecs">XYZ</button>
+            <button id="spaceUVW" aria-pressed="false" title="Heliocentric velocity in km/s">
+              UVW
+            </button>
+          </div>
+          <div class="seg glass" aria-label="Color by" role="group">
+            <button id="groups" aria-pressed="true"><i class="swatch"></i>Group</button>
+            <button id="ages" aria-pressed="false"><i class="spectrum"></i>Log age</button>
+          </div>
+        </div>
+        <div id="scaleAge" class="glass" hidden>
+          <div>
+            Age (Myr) <span><i></i>Unknown</span>
+          </div>
+          <div id="ramp"></div>
+          <div class="ticks">
+            <span>1</span><span>10</span><span>100</span><span>1k</span><span>10k</span>
+          </div>
+        </div>
+      </div>
+      <div class="northeast">
+        <div class="tools">
+          <button
+            id="time"
+            class="glass"
+            hidden
+            disabled
+            aria-keyshortcuts="Enter"
+            title="Play time (Enter)"
+            aria-controls="timeline"
+            aria-label="Play or pause time"
+            aria-pressed="false"
+          >
+            <svg><use href="#clockIcon" /></svg><span>Time</span>
+          </button>
+          <button
+            class="glass"
+            id="filters"
+            disabled
+            aria-label="Filter models"
+            title="Filter models"
+            aria-expanded="false"
+            aria-controls="filterPanel"
+          >
+            <svg><use href="#funnel" /></svg><span>Filters</span><b id="filterBadge" hidden></b>
+          </button>
+          <button
+            class="glass"
+            id="layers"
+            aria-label="Display"
+            title="Display"
+            aria-expanded="false"
+            aria-controls="settings"
+          >
+            <svg><use href="#tune" /></svg><span>Display</span>
+          </button>
+          <button class="glass icon" id="expand" title="Full screen" aria-label="Toggle full screen">
+            <svg><use href="#expandIcon" /></svg>
+          </button>
+        </div>
+        <section id="filterPanel" class="glass" hidden aria-label="Filter models">
+          <div class="panelHead">
+            <div>
+              <h2>Filter models</h2>
+              <output id="filterCount"></output><small id="filterEpoch" hidden> · At present</small>
+            </div>
+            <button id="clearFilters">Clear all</button>
+            <button id="closeFilters" class="icon" aria-label="Close filters">
+              <svg><use href="#close" /></svg>
+            </button>
+          </div>
+          <div class="names">
+            <div id="nameHint">Name or ID starts with <small>Separate with commas</small></div>
+            <div class="nameRow filterRow">
+              <label for="include">Include</label>
+              <input id="include" type="text" placeholder="All groups" aria-describedby="nameHint"
+                autocomplete="off" spellcheck="false" />
+              <button aria-label="Clear include list"><svg><use href="#close" /></svg></button>
+              <div class="families"></div>
+            </div>
+            <div class="nameRow filterRow">
+              <label for="exclude">Exclude</label>
+              <input id="exclude" type="text" placeholder="None" aria-describedby="nameHint"
+                autocomplete="off" spellcheck="false" />
+              <button aria-label="Clear exclude list"><svg><use href="#close" /></svg></button>
+              <div class="families"></div>
+            </div>
+          </div>
+          <fieldset id="flagFilters" aria-labelledby="flagTitle">
+            <div class="flagHead">
+              <span id="flagTitle">Exclude by flag</span>
+              <button id="selectFlags" aria-label="Select all flags">Select all</button>
+              <button id="clearFlags" aria-label="Clear flags">Clear</button>
+            </div>
+            <p id="flagsUnavailable" hidden>Association flags unavailable in this snapshot.</p>
+            <div id="flagChoices"></div>
+          </fieldset>
+          <div class="limits"><span>Property</span><span>Min</span><span>Max</span></div>
+          <div id="filterRows"></div>
+          <div class="filterFoot">
+            <p id="filterInfo">
+              Drag a handle or enter a limit. Blank fields are open. Axes are 1σ widths.
+            </p>
+            <button id="fitMatches" title="Frame all matching groups">
+              <svg><use href="#fit" /></svg>Fit matches
+            </button>
+          </div>
+        </section>
+        <section id="settings" class="glass" hidden>
+          <h2>Display</h2>
+          <label title="Hide all other models and members. With no selection, hide all groups.">
+            <span>Selected group only <kbd>I</kbd></span>
+            <input id="isolate" type="checkbox" aria-label="Selected group only" aria-keyshortcuts="I" />
+          </label>
+          <label
+            ><span>Model <kbd>C</kbd></span>
+            <select id="mode" aria-keyshortcuts="C" title="Toggle density and GMM components (C)">
+              <option value="density">Density</option>
+              <option value="components">GMM components</option>
+            </select></label
+          >
+          <label>Opacity <input type="range" id="opacity" min="15" max="145" value="90" /></label>
+          <label><span>68% &amp; 95% contours</span><input type="checkbox" id="rims" checked /></label>
+          <label title="Increase contrast for isolated models. Crowded regions stay subdued.">
+            Brighten sparse areas<input type="checkbox" id="sparse" checked />
+          </label>
+          <label>Nearby members<input type="checkbox" id="stars" checked /></label>
+          <label>Mean UVW arrow<input type="checkbox" id="velocity" /></label>
+          <label hidden title="Selected association in time mode"
+            >Orbit on each side
+            <select id="trail">
+              <option value="0">Off</option>
+              <option value="1">1 Myr</option>
+              <option value="3">3 Myr</option>
+              <option value="5">5 Myr</option>
+              <option value="10">10 Myr</option>
+              <option value="15" selected>15 Myr</option>
+              <option value="20">20 Myr</option>
+            </select>
+          </label>
+          <label>Proximity labels<input type="checkbox" id="labels" checked /></label>
+          <label>Adaptive depth<input type="checkbox" id="adaptive" checked /></label>
+          <label>Galactic grid<input type="checkbox" id="grid" checked /></label>
+          <label>Milky Way<input type="checkbox" id="panorama" checked /></label>
+          <label>Galactic arms <input type="checkbox" id="arms" aria-controls="armOptions" /></label>
+          <div id="armOptions" hidden>
+            <button id="armView" type="button">Frame 5 kpc · XY</button>
+            <span id="armNotice" hidden>Return to present-day XYZ to see the arms.</span>
+            <a href="https://doi.org/10.3847/1538-4357/ab4a11" target="_blank" rel="noreferrer">Reid et al. (2019)</a> · Dashed lines extend beyond the parallax sample.
+          </div>
+          <label>Dust map
+            <select id="dust" aria-controls="dustControls">
+              <option value="off">Off</option>
+              <option value="edenhofer">Edenhofer</option>
+              <option value="bayestar19">Bayestar19</option>
+            </select>
+          </label>
+          <div id="dustControls" hidden>
+            <div id="dustStatus" role="status"></div>
+            <button id="dustRetry" type="button" hidden>Retry dust map</button>
+            <div id="dustSettings">
+              <div id="bayestarControls" hidden>
+                <label>Coverage
+                  <select id="dustCoverage">
+                    <option value="full">Full model</option>
+                    <option value="reliable">Reliable only</option>
+                  </select>
+                </label>
+                <label>Dust radius<select id="dustRadius"></select></label>
+                <div id="dustNote"></div>
+              </div>
+              <label>Dust palette
+                <select id="dustPalette">
+                  <option value="rose">Rose</option>
+                  <option value="amber">Amber</option>
+                </select>
+              </label>
+              <div class="dustUnits"><span id="dustUnits">Differential A₅₄₀</span> <span>mag/kpc</span></div>
+              <div id="dustRamp"></div>
+              <div id="dustTicks"></div>
+              <label for="dustCut">Threshold <output id="dustCutValue" for="dustCut"></output></label>
+              <input id="dustCut" type="range" min="0" max="12" step="0.05" value="0.45" />
+              <label for="dustOpacity">Dust opacity <output id="dustOpacityValue" for="dustOpacity"></output></label>
+              <input id="dustOpacity" type="range" min="0" max="100" value="68" />
+              <div id="edenhoferCredit"><a href="https://zenodo.org/records/10658339" target="_blank" rel="noreferrer">Edenhofer et al. (2024)</a> · 68.6–1,000 pc</div>
+              <div id="bayestarCredit" hidden><a href="https://doi.org/10.7910/DVN/2EJ9TX" target="_blank" rel="noreferrer">Green et al. (2019)</a> · Partial sky</div>
+            </div>
+          </div>
+          <p id="modeNote"></p>
+        </section>
+        <button id="showContext" class="glass" hidden title="Show other groups (I)" aria-label="Show other groups">
+          <span id="contextNote"></span><kbd>I</kbd><svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <div id="label" class="glass" hidden></div>
+      <div id="object" hidden></div>
+      <section id="details" class="glass" hidden>
+        <button id="dismiss" aria-label="Return from group" title="Return (Esc)">
+          <svg><use href="#close" /></svg>
+        </button>
+        <h2><i id="chip"></i><span id="aid"></span></h2>
+        <p id="groupName"></p>
+        <select id="overlaps" aria-label="Groups at last click" hidden></select>
+        <p id="filteredNote" hidden>Hidden by filters</p>
+        <div class="metrics">
+          <div><small>Distance</small><strong id="distance"></strong></div>
+          <div><small id="fitAge">Age</small><strong id="age"></strong></div>
+          <div>
+            <small title="Number of stars used for this model fit">Fit members</small
+            ><strong id="number"></strong>
+          </div>
+        </div>
+        <div id="xyz"></div>
+        <div class="axes" title="Principal standard deviations of the whole model, shortest to longest">
+          <div>XYZ axes <span id="spatialAxes"></span></div>
+          <div>UVW axes <span id="velocityAxes"></span></div>
+        </div>
+        <div id="motion" hidden>
+          <div class="motionTitle"><span>Mean velocity</span><strong id="speed"></strong></div>
+          <div class="uvw">
+            <span>U <b id="u"></b></span><span>V <b id="v"></b></span><span>W <b id="w"></b></span>
+          </div>
+          <div id="velocityNote" hidden></div>
+        </div>
+        <div id="orbitKey" hidden title="Orbit duration in each direction">
+          <span>Past</span><span>Future</span><span id="orbitSpan"></span>
+        </div>
+        <p id="origin"></p>
+        <div id="onScreen"></div>
+        <div id="rvSetting" hidden>
+          <label title="Missing or withheld RV. Choose the heliocentric RV interval.">
+            <i id="rvKey" aria-hidden="true"></i><span id="rvCount"></span>
+            <select id="rvRange" aria-label="No-RV lines">
+              <option value="0">Off</option>
+              <option value="50" selected>±50 km/s</option>
+              <option value="100">±100 km/s</option>
+              <option value="250">±250 km/s</option>
+              <option value="500">±500 km/s</option>
+            </select>
+          </label>
+          <div id="rvVisible"></div>
+        </div>
+        <div id="rvFrames" hidden>
+          <button id="frameVelocities" title="Fit points and full RV lines around the model center">Frame velocities</button>
+          <button id="frameModel" title="Return to the selected model’s scale">Frame model</button>
+        </div>
+      </section>
+      <div id="empty" class="glass" hidden>
+        <strong>No groups match these filters</strong>
+        <button id="clearEmpty">Clear filters</button>
+      </div>
+      <div id="status" class="glass" role="status">Loading association models…</div>
+      <div id="readout">
+        <div id="velocityScale" hidden><i></i><span></span></div>
+        <div id="scale"><span id="units"></span><i></i></div>
+        <span id="counts"></span>
+      </div>
+      <div id="timeNotices">
+        <div id="presentNotice" role="status" aria-atomic="true"></div>
+        <div id="birthNotice" role="status" aria-atomic="true"></div>
+      </div>
+      <section id="timeline" class="glass" aria-label="Galactic orbits" hidden>
+        <div class="timeRow">
+          <button
+            id="playTime"
+            aria-keyshortcuts="Enter"
+            title="Play time (Enter)"
+            aria-label="Play time"
+          >
+            <svg><use href="#playIcon" /></svg>
+          </button>
+          <button id="timeDirection" aria-label="Reverse time" title="Reverse time">
+            <svg><use href="#directionIcon" /></svg>
+          </button>
+          <div class="timeStamp">
+            <strong id="timeValue">0.00 Myr</strong>
+            <small id="timeNote">Integrating orbits…</small>
+          </div>
+          <select id="timeSpeed" title="Millions of years per second" aria-label="Playback speed">
+            <option value="0.1">0.1 Myr/s</option>
+            <option value="0.25">0.25 Myr/s</option>
+            <option value="0.5">0.5 Myr/s</option>
+            <option value="1">1 Myr/s</option>
+            <option value="2" selected>2 Myr/s</option>
+            <option value="5">5 Myr/s</option>
+            <option value="10">10 Myr/s</option>
+            <option value="25">25 Myr/s</option>
+            <option value="50">50 Myr/s</option>
+            <option value="100">100 Myr/s</option>
+          </select>
+          <button id="timeBirth" hidden>Birth</button>
+          <a id="birthTraceback" target="_blank" rel="noopener noreferrer" hidden>Birth ↗</a>
+          <button id="timeNow" title="Pause at the present">Now</button>
+          <button id="exitTime" title="Exit time and restore the present" aria-label="Exit time">
+            <svg><use href="#close" /></svg>
+          </button>
+        </div>
+        <div class="timeAxis">
+          <select id="timeWindow" title="Time range" aria-label="Time range">
+            <option value="10">±10 Myr</option>
+            <option value="30">±30 Myr</option>
+            <option value="100">±100 Myr</option>
+            <option value="300">±300 Myr</option>
+            <option value="1000" selected>±1 Gyr</option>
+          </select>
+          <span>−</span>
+          <div class="epochTrack">
+            <input
+              id="epoch"
+              type="range"
+              aria-label="Time relative to today in Myr"
+              min="-1000"
+              max="1000"
+              step="0.01"
+              value="0"
+            />
+            <div id="birthGuide" hidden>
+              <button id="birthMark">Birth <span id="birthEpoch"></span></button>
+            </div>
+          </div>
+          <span>+</span>
+        </div>
+      </section>
+      <div class="dock glass" role="group" aria-label="Camera">
+        <button id="rotate" title="Start rotation (R)" aria-keyshortcuts="R">
+          <svg><use href="#playIcon" /></svg><span>Start</span>
+        </button>
+        <hr />
+        <button id="out" class="icon" title="Zoom out" aria-label="Zoom out">
+          <svg><use href="#minus" /></svg>
+        </button>
+        <button id="in" class="icon" title="Zoom in" aria-label="Zoom in">
+          <svg><use href="#plus" /></svg>
+        </button>
+        <hr />
+        <button
+          id="centerSun"
+          aria-label="Center on the Sun"
+          aria-keyshortcuts="Space"
+          title="Center on the Sun at current zoom (Space)"
+        >
+          <svg><use href="#target" /></svg><span>Center Sun</span>
+        </button>
+        <button id="near" title="Explore the solar neighborhood">
+          <svg><use href="#sun" /></svg><span>Near Sun</span>
+        </button>
+        <button id="all" title="Fit all matching groups">
+          <svg><use href="#fit" /></svg>Fit all
+        </button>
+        <hr />
+        <button id="reset" class="icon" title="Restore initial view" aria-label="Reset camera">
+          <svg><use href="#resetIcon" /></svg>
+        </button>
+      </div>
+      <canvas id="compass" aria-hidden="true"></canvas>
+      <footer>
+        <span>Drag to orbit <em>·</em> Shift-drag to pan <em>·</em> Scroll to zoom</span>
+        <div class="selectionHint" hidden>
+          <b class="mouseSelect"><kbd>Shift</kbd> + click</b><b class="touchSelect">Tap</b> to select a group
+        </div>
+        <a href="https://www.eso.org/public/images/eso0932a/" target="_blank" rel="noopener"
+          >Sky © ESO / S. Brunier</a
+        >
+      </footer>
+    </main>
+    <template id="filterRow">
+      <div class="filterRow">
+        <div class="limits">
+          <div><strong></strong> <small></small></div>
+          <input type="number" min="0" step="any" inputmode="decimal" autocomplete="off" />
+          <input type="number" min="0" step="any" inputmode="decimal" autocomplete="off" />
+          <button aria-label="Clear range" title="Clear this range">
+            <svg><use href="#close" /></svg>
+          </button>
+        </div>
+        <div class="rail" aria-hidden="true">
+          <div class="bars"></div>
+          <i></i><i></i>
+        </div>
+      </div>
+    </template>
+    <dialog id="guide">
+      <button id="closeGuide" aria-label="Close guide">
+        <svg><use href="#close" /></svg>
+      </button>
+      <h2>BANYAN Space Explorer</h2>
+      <p id="edition">Explore BANYAN Σ models in Galactic position (XYZ) or velocity (UVW).</p>
+      <p>
+        The camera starts still. Click to stop rotation. Drag to orbit and release in motion to coast,
+        or hold still before releasing to stop. Scroll or pinch to zoom. Shift-drag or use the arrow
+        keys to pan.
+      </p>
+      <p>
+        Hover to preview a group. Shift-click to select and center it at the current zoom.
+        On a touchscreen, tap instead. When groups overlap, choose another from the list on the
+        group card. Zoom, pan and clicks on empty space keep your selection. Use the card’s × or
+        <kbd>Esc</kbd> to return, <kbd>/</kbd> to search
+        and <kbd>Space</kbd> to center on the Sun at your current zoom. Near Sun also zooms to the solar
+        neighborhood. Press <kbd>R</kbd> to start or pause camera rotation.
+      </p>
+      <p>
+        Press <kbd>I</kbd> or use Display → Selected group only to hide other models and stars.
+        With no selection this hides all groups. Search for one or press <kbd>I</kbd> again to
+        restore the filtered view. Dust, the Sun and the grid keep their own settings.
+      </p>
+      <p>
+        Galactic arms shows seven fitted centerlines in the Galactic plane within 5 kpc of the Sun.
+        Solid segments span the parallax sample in Galactic azimuth. Dashes show extrapolations.
+        Use Frame 5 kpc to look down from +Z. Dust and arms are present-day XYZ layers.
+      </p>
+      <h3>Position and velocity</h3>
+      <p>
+        UVW shows the heliocentric velocity distribution in km/s. The Sun is at zero velocity. U, V and
+        W follow X, Y and Z respectively. A group’s location gives its mean velocity, so the arrow and
+        sky background appear only in XYZ. In present-day UVW, points show stars with available
+        radial velocities (RVs). Select a group to see faint lines for members with missing or
+        withheld RVs. Each line follows that star’s sightline through its transverse velocity,
+        using its proper motion and original roster distance. The default heliocentric RV range is
+        −50 to +50 km/s. Widen it or choose Off in the group card. <b>Frame velocities</b> shows all measured
+        points and the full lines. <b>Frame model</b> returns to the fitted scale. A line shows
+        possible velocities, without assigning a probability or a best RV. Time mode uses
+        simulated stellar orbits instead.
+      </p>
+      <section id="timeHelp" hidden>
+        <h3>Member positions</h3>
+        <p>
+          Each dot is one possible position assuming membership. We keep its sky direction and draw a
+          distance using the selected model, parallax or direct distance, proper motion and any available
+          radial velocity, with their uncertainties. Weak parallaxes leave room for the group’s depth.
+          The same draw starts each orbit in both explorers.
+        </p>
+        <h3>Galactic orbits · experimental</h3>
+        <p>
+          Press <kbd>Enter</kbd> or Time to play or pause. Drag the timeline, reverse the arrow or
+          choose a speed. Playback starts at 2 Myr/s. A brief <b>Current epoch</b> notice appears
+          when playback or scrubbing crosses zero. Now pauses at zero. Birth pauses at the
+          selected group's fitted age in the past. A gold diamond marks that date on the slider.
+          Click its label to jump there. A brief notice appears as you cross it in either direction.
+          Birth is disabled for unknown ages. For ages over 1 Gyr, Birth ↗ opens the longer orbit
+          in Traceback. The camera follows the
+          selected group. Its solid past orbit and dashed future orbit each span 15 Myr by default.
+          Adjust the span in Display. Close the group card to follow the Sun again or use
+          <kbd>Space</kbd> to center the Sun. The timeline spans ±1 Gyr. Choose a shorter range for fine
+          adjustments. Long extrapolations in a fixed potential are illustrative.
+        </p>
+        <p>
+          Each member gets one reproducible velocity drawn from its group's UVW distribution at its
+          sampled XYZ. The velocity draw uses only the model at that position. The Sun, stars and
+          component centers follow individual orbits in MWPotential2014. Local linear perturbations
+          deform each 6D Gaussian. Contours follow the evolving density during playback. Pause for a
+          higher-resolution calculation.
+        </p>
+        <p>
+          Filters and ages refer to the original fits. The projection ignores stellar encounters,
+          formation and self-gravity. The approximation is less reliable for extended groups.
+        </p>
+      </section>
+      <h3>Filter models</h3>
+      <p>
+        Type the beginning of a group name or ID, or use the family buttons. Include keeps any
+        matching prefix. Exclude removes matches, even if also included. Both accept comma-separated
+        lists and ignore case, spaces, hyphens and underscores.
+      </p>
+      <p>
+        Exclude by flag hides groups matching any checked MOCAdb classification. For Is real
+        and Coeval, you can exclude uncertain (?) and negative (0) classifications independently.
+        Counts refer to the full model set and can overlap. Groups with no classification stay visible.
+      </p>
+      <p>
+        Filters apply to whole groups in both spaces, including when you show components. Distance is
+        the XYZ centroid’s distance from the Sun. Defining members counts the stars used in the fit.
+        Shortest and longest axes are the principal standard deviations of each full mixture, including
+        the spread between component centers.
+      </p>
+      <p>
+        The bars show the distribution in the current set on a log scale. Type limits in the labeled
+        units or drag either handle. Limits are inclusive. Filtering a property excludes groups without
+        that value. Fit matches frames the filtered groups.
+      </p>
+      <h3>Reading the map</h3>
+      <p>
+        Enable <b>Mean UVW arrow</b> under Display to show the arrow at the selected model’s XYZ center.
+        Its direction and length show the projection of the mixture-weighted mean heliocentric velocity.
+        Use the separate km/s scale, which adjusts for speeds below 12 or above 30 km/s. The arrow
+        shortens as it turns toward or away from you. Seen end-on, a dot points toward you and a cross
+        points away. The panel shows the full 3D speed and signed U, V and W along X, Y and Z in km/s.
+      </p>
+      <p>
+        Distances are in parsecs from the Sun. +X points to the Galactic center, +Y to Galactic
+        longitude 90° and +Z to the north Galactic pole. All axes share a linear scale.
+      </p>
+      <p>
+        Density combines the weighted Gaussians in the chosen space for each association. Brightness
+        shows relative density within a group. <b>Brighten sparse areas</b> makes isolated models
+        and unresolved markers easier to see where few other groups project nearby. Turn it off
+        in Display for the original contrast. When you approach a group, its rims trace approximate 68% and
+        95% highest-density volumes. Distant unresolved groups appear as points. Zooming in fades groups
+        far from the focal plane. In crowded views, Adaptive depth keeps a thinner layer in focus. Each
+        receding group has a colored marker. Hover to see its full density. Fit all keeps even the most
+        extended models in view throughout a turn. The FIELD background is excluded. Elongated densities
+        reflect the fitted covariances.
+      </p>
+      <p>
+        Group colors separate neighbors in 3D. Log age runs from pale gold for the youngest groups
+        through orange and pink to violet for the oldest. The scale uses adopted MOCAdb ages from 1 to
+        10,000 Myr. Ages outside that range use the end colors. Gray means no adopted age.
+      </p>
+      <h3 id="setTitle"></h3>
+      <p id="setInfo"></p>
+      <p id="memberInfo"></p>
+      <p id="snapshot"></p>
+    </dialog>
+    <script src="/scene-assets/galactic.js"></script>
+    <script src="/scene-assets/star-viewer.js"></script>
+    <script type="module" src="/scene-assets/app.js?arms=1"></script>
+  </body>
+</html>

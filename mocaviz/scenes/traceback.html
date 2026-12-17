@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="robots" content="noindex,nofollow,noarchive" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Traceback Explorer</title>
+    <link rel="stylesheet" href="/scene-assets/traceback.css?epoch=1" />
+  <script src="/scene-assets/embed.js"></script></head>
+  <body>
+    <svg hidden aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="x" viewBox="0 0 24 24"><path d="m6 6 12 12m0-12L6 18" /></symbol>
+      <symbol id="add" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></symbol>
+      <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+      <symbol id="magnify" viewBox="0 0 24 24">
+        <circle cx="10" cy="10" r="7" />
+        <path d="m15 15 6 6" />
+      </symbol>
+      <symbol id="sunIcon" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2" />
+      </symbol>
+      <symbol id="center" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="7" />
+        <circle cx="12" cy="12" r="2" />
+        <path d="M12 1v4m0 14v4M1 12h4m14 0h4" />
+      </symbol>
+      <symbol id="frame" viewBox="0 0 24 24">
+        <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" />
+        <circle cx="12" cy="12" r="3" />
+      </symbol>
+      <symbol id="play" viewBox="0 0 24 24">
+        <path fill="currentColor" stroke="none" d="M6 3.5v17L20 12z" />
+      </symbol>
+      <symbol id="pauseIcon" viewBox="0 0 24 24">
+        <path d="M8 5v14M16 5v14" stroke-width="3.6" />
+      </symbol>
+      <symbol id="rewind" viewBox="0 0 24 24">
+        <path d="M4 9a8.5 8.5 0 1 1 1 8M4 4v5h5M12 7v5l3 2" />
+      </symbol>
+      <symbol id="settings" viewBox="0 0 24 24">
+        <path d="M3 7h5m5 0h8M3 17h10m5 0h3" />
+        <circle cx="10" cy="7" r="2.4" />
+        <circle cx="15" cy="17" r="2.4" />
+      </symbol>
+      <symbol id="helpIcon" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M9 9a3 3 0 1 1 5 2.3c-1 .8-2 1.2-2 2.7M12 17h.01" />
+      </symbol>
+      <symbol id="listIcon" viewBox="0 0 24 24">
+        <path d="M4 6h1m5 0h10M4 12h1m5 0h10M4 18h1m5 0h10" />
+      </symbol>
+      <symbol id="copyIcon" viewBox="0 0 24 24">
+        <path d="M9 14l6-6m-8 3-2 2a4 4 0 0 0 6 6l3-3m-4-8 3-3a4 4 0 1 1 6 6l-2 2" />
+      </symbol>
+    </svg>
+    <header>
+      <svg class="brand" viewBox="0 0 42 42" aria-hidden="true">
+        <g transform="rotate(-34 21 21)">
+          <ellipse cx="21" cy="21" rx="20" ry="9" />
+          <ellipse cx="21" cy="21" rx="13" ry="16" stroke-opacity=".6" />
+          <path d="M5 11v5h5" />
+          <circle cx="38" cy="25" r="3" fill="currentColor" />
+          <circle cx="21" cy="21" r="3.2" stroke="none" fill="white" />
+        </g>
+      </svg>
+      <h1>Traceback <span>Explorer</span></h1>
+      <label class="picker" title="Choose a BANYAN Σ model set"
+        ><span>Model set</span><b id="setName">Loading…</b>
+        <svg viewBox="0 0 24 24"><path d="m5 9 7 7 7-7" /></svg
+        ><select id="sets" disabled aria-label="BANYAN Σ model set"></select>
+      </label>
+      <button
+        id="copy"
+        class="bare"
+        title="Copy a link to this stage"
+        aria-label="Copy stage link"
+      >
+        <svg><use href="#copyIcon" /></svg><span>Copy link</span>
+      </button>
+      <button id="export" class="bare" title="Export Galactic orbits" aria-label="Export Galactic orbits"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3v13m-6-6 6 6 6-6M4 16v5h16v-5"/></svg><span>Export</span></button>
+      <button id="help" class="bare" aria-label="Guide" title="Guide">
+        <svg><use href="#helpIcon" /></svg>
+      </button>
+    </header>
+    <main>
+      <aside id="rail">
+        <div class="railHead">
+          <h2>Stage <span id="count">0</span></h2>
+          <button id="clear" class="bare" disabled>Clear all</button
+          ><button id="closeRail" class="bare mobile" aria-label="Close stage">
+            <svg><use href="#x" /></svg>
+          </button>
+        </div>
+        <div id="find">
+          <div class="searchBox">
+            <svg><use href="#magnify" /></svg>
+            <input
+              id="search"
+              type="search"
+              aria-label="Add an association"
+              placeholder="Add by name or ID…"
+              role="combobox"
+              aria-controls="matches"
+              aria-expanded="false"
+              autocomplete="off"
+              spellcheck="false"
+              disabled
+            />
+            <kbd>/</kbd>
+          </div>
+          <section id="matches" role="listbox" hidden></section>
+        </div>
+        <div id="roster">
+          <p id="how">
+            Search a BANYAN Σ model set to add associations. Each group keeps its color as you move
+            through time.
+          </p>
+          <div id="groups"></div>
+          <section id="examples">
+            <h3>Try a stage</h3>
+            <button data-ids="USCO,UCL,LCC">
+              <span>Sco–Cen<small>USCO · UCL · LCC</small></span
+              ><svg><use href="#add" /></svg>
+            </button>
+            <button data-ids="TAU,CHAI,LUP,CRA">
+              <span>Young clouds<small>TAU · CHAI · LUP · CRA</small></span
+              ><svg><use href="#add" /></svg>
+            </button>
+            <button data-ids="BPMG,TWA,THA">
+              <span>Nearby moving groups<small>BPMG · TWA · THA</small></span
+              ><svg><use href="#add" /></svg>
+            </button>
+          </section>
+        </div>
+        <div id="stageFooter">
+          <div id="separation" hidden></div>
+          <div class="key">
+            <span><i></i>Past</span><span><i class="dash"></i>Future</span
+            ><span><i class="diamond"></i>Birth</span>
+          </div>
+          <p id="hint">Use an age to jump to formation.</p>
+        </div>
+      </aside>
+      <section id="work">
+        <div id="map">
+          <canvas id="sky"></canvas>
+          <div id="poles"></div>
+          <canvas id="reference"></canvas><canvas id="density"></canvas>
+          <canvas
+            id="view"
+            tabindex="0"
+            aria-label="Staged Galactic associations. Drag to rotate, scroll to zoom, Shift-drag to pan."
+          ></canvas>
+          <div class="top left">
+            <button id="openRail" class="glass mobile" title="Open stage">
+              <svg><use href="#listIcon" /></svg>Stage <b id="smallCount">0</b>
+            </button>
+            <div id="spaces" class="glass pair">
+              <button id="xyz" aria-pressed="true" title="Positions in parsecs">XYZ</button
+              ><button id="uvw" aria-pressed="false" title="Velocities in km/s">UVW</button>
+            </div>
+          </div>
+          <div class="top right">
+            <button id="fit" class="glass" title="Frame all staged groups" aria-label="Frame stage">
+              <svg><use href="#frame" /></svg><span>Frame stage</span>
+            </button>
+            <button
+              id="layers"
+              class="glass"
+              title="Display settings"
+              aria-expanded="false"
+              aria-controls="display"
+              aria-label="Display settings"
+            >
+              <svg><use href="#settings" /></svg><span>Display</span>
+            </button>
+          </div>
+          <section class="glass" id="display" hidden>
+            <h2>Display</h2>
+            <label
+              >Orbits on each side<select id="trail">
+                <option value="0">Off</option>
+                <option value="1">1 Myr</option>
+                <option value="3">3 Myr</option>
+                <option value="5">5 Myr</option>
+                <option value="10">10 Myr</option>
+                <option value="15" selected>15 Myr</option>
+                <option value="20">20 Myr</option>
+              </select></label
+            >
+            <label title="Track the mean of the staged group centers, giving each group equal weight"
+              >Follow stage mean<input id="follow" type="checkbox" checked
+            /></label>
+            <label title="Fast uses fewer pixels for molecular gas. Stars and orbits stay sharp."
+              >Cloud detail<select id="cloudDetail">
+                <option value="fast">Fast</option>
+                <option value="balanced" selected>Balanced</option>
+                <option value="high">High</option>
+              </select></label
+            >
+            <label>Member stars<input id="stars" type="checkbox" checked /></label>
+            <label>Labels<input id="labels" type="checkbox" checked /></label>
+            <label>68% &amp; 95% contours<input id="rims" type="checkbox" checked /></label>
+            <label>Galactic grid<input id="grid" type="checkbox" checked /></label>
+            <label>Milky Way<input id="panorama" type="checkbox" checked /></label>
+            <label
+              >Density opacity<input type="range" id="opacity" min="20" max="150" value="90"
+            /></label>
+          </section>
+          <section id="empty" class="glass" hidden>
+            <svg><use href="#rewind" /></svg>
+            <h2>Choose associations to trace</h2>
+            <p>Compare their orbits and see where their stars formed.</p>
+            <button id="first">
+              <svg><use href="#add" /></svg>Add association
+            </button>
+          </section>
+          <div id="notice" class="glass" role="status">Loading BANYAN Σ…</div>
+          <div id="presentNotice" role="status" aria-atomic="true"></div>
+          <div id="hover" class="glass" hidden></div>
+          <div id="measure">
+            <span id="units"></span>
+            <div id="scale"><i></i></div>
+            <small id="inView"></small>
+          </div>
+          <div id="camera" class="glass">
+            <button id="rotate" title="Start rotation (R)" aria-keyshortcuts="R">
+              <svg><use href="#play" /></svg><span>Start rotation</span>
+            </button>
+            <button id="zoomOut" aria-label="Zoom out">
+              <svg><use href="#minus" /></svg>
+            </button>
+            <button id="zoomIn" aria-label="Zoom in">
+              <svg><use href="#add" /></svg>
+            </button>
+            <button id="centerSun" title="Center Sun (Space)" aria-label="Center Sun">
+              <svg><use href="#sunIcon" /></svg><span>Center Sun</span>
+            </button>
+          </div>
+          <canvas id="compass" aria-hidden="true"></canvas>
+          <a
+            id="credit"
+            href="https://www.eso.org/public/images/eso0932a/"
+            rel="noopener"
+            target="_blank"
+            >Sky © ESO / S. Brunier</a
+          >
+        </div>
+        <section id="time" aria-label="Time controls">
+          <div class="transport">
+            <div class="player">
+              <button id="backward" title="Play backward" aria-label="Play backward">
+                <svg><use href="#play" /></svg>
+              </button>
+              <button id="pause" title="Pause time (Enter)" aria-label="Pause time">
+                <svg><use href="#pauseIcon" /></svg>
+              </button>
+              <button id="forward" title="Play forward" aria-label="Play forward">
+                <svg><use href="#play" /></svg>
+              </button>
+            </div>
+            <div class="readTime">
+              <output id="date">0.00 Myr</output><span id="relative">Present day</span>
+            </div>
+            <button id="now" class="bare" title="Return to the present">
+              <svg><use href="#rewind" /></svg>Now
+            </button>
+            <select id="speed" title="Playback speed" aria-label="Playback speed">
+              <option value=".1">0.1 Myr/s</option>
+              <option value=".5">0.5 Myr/s</option>
+              <option value="1">1 Myr/s</option>
+              <option value="2" selected>2 Myr/s</option>
+              <option value="5">5 Myr/s</option>
+              <option value="10">10 Myr/s</option>
+              <option value="25">25 Myr/s</option>
+              <option value="50">50 Myr/s</option>
+              <option value="100">100 Myr/s</option>
+            </select>
+            <select id="past" aria-label="Time range" title="Time range">
+              <option value="10">±10 Myr</option>
+              <option value="30">±30 Myr</option>
+              <option value="50">±50 Myr</option>
+              <option value="100">±100 Myr</option>
+              <option value="300">±300 Myr</option>
+              <option value="1000" selected>±1 Gyr</option>
+            </select>
+          </div>
+          <div class="scrub">
+            <div id="railTrack">
+              <div id="births"></div>
+              <div id="ticks"></div>
+            </div>
+            <input
+              id="epoch"
+              type="range"
+              min="-1000"
+              max="1000"
+              value="0"
+              step=".01"
+              aria-label="Epoch in Myr relative to today"
+            />
+          </div>
+        </section>
+      </section>
+    </main>
+    <dialog id="exportDialog">
+      <form id="exportForm">
+        <h2>Export Galactic orbits</h2>
+        <output id="epochOut"></output>
+        <label>Objects<select id="targets"><option value="groups">Staged groups</option><option value="stars">Stars in view</option><option value="both">Staged groups and stars in view</option></select></label>
+        <label>CSV content<select id="kind"><option value="parameters">Orbital parameters at the current epoch</option><option value="tracks">Tracks sampled over the interval</option></select></label>
+        <div class="range">
+          <label>Start (Myr)<input id="exportFrom" type="number" min="-15000" max="1000" step="any" required></label>
+          <label>End (Myr)<input id="exportTo" type="number" min="-15000" max="1000" step="any" required></label>
+          <label>Step (Myr)<select id="exportStep"><option>0.1</option><option>0.5</option><option selected>1</option><option>5</option><option>10</option></select></label>
+        </div>
+        <button type="button" id="orbitalWindow">Use −250 to +250 Myr</button>
+        <p>Time is relative to today. X points toward the Galactic centre, Y follows rotation and Z points north. Prograde motion has negative L<sub>z</sub>. Both Galactocentric and Sun-relative coordinates use these fixed axes.</p>
+        <p>Groups follow the weighted mean of component orbits. Each star uses the same model draw as the display. Tracks can extend before formation. The minimum and maximum cylindrical radius, maximum |Z| and eccentricity estimate apply only to the sampled window.</p>
+        <p id="exportError" role="status"></p>
+        <div class="actions"><button type="button" id="cancelExport">Cancel</button><button id="saveCSV" type="submit">Download CSV</button></div>
+      </form>
+    </dialog>
+    <dialog id="guide">
+      <button class="bare" id="closeHelp" aria-label="Close guide">
+        <svg><use href="#x" /></svg>
+      </button>
+      <h2>Traceback Explorer</h2>
+      <p>
+        Use <kbd>/</kbd> to find a group. Add as many as you want. Click a group to center it at the
+        current zoom, or choose <b>Frame stage</b> to see them together. Only the groups you add are
+        drawn.
+      </p>
+      <p>
+        The camera starts still. Press <kbd>R</kbd> to start or pause rotation. Click to stop it.
+        Drag and release in motion to coast, or hold
+        still before releasing to stop. Shift-drag to pan and scroll or pinch to zoom.
+        <kbd>Space</kbd> centers the Sun. <b>Follow stage mean</b> tracks the average group center
+        without changing zoom. Each group counts once. While paused, click a group to inspect it.
+        Tracking resumes when time changes. <b>Frame stage</b> fits the groups and their orbits. Panning
+        or centering the Sun stops tracking.
+      </p>
+      <h3>Time and formation</h3>
+      <p>
+        <kbd>Enter</kbd> starts or pauses the last direction. Playback starts at 2 Myr/s. The default
+        range is ±1 Gyr. Select a shorter window for finer control. A brief <b>Current epoch</b>
+        notice appears when playback or scrubbing crosses zero. The solid and dashed lines trace
+        each group’s mean orbit 15 Myr before and after the displayed epoch by default. The Sun moves
+        too. The axes retain their present orientations.
+      </p>
+      <p>
+        Click an age to visit the adopted formation epoch. The stellar model stops at the diamond.
+        Earlier, an illustrative molecular cloud follows the mean orbit. The cloud’s shape, color and
+        transition are artistic. Its location is an extrapolation. Groups of unknown age stay stellar.
+        For smoother playback choose <b>Display → Cloud detail → Fast</b>. High shows the finest gas
+        filaments. The setting only affects the gas and is saved in this browser.
+      </p>
+      <p>
+        Each star has one reproducible distance drawn along its sky direction assuming membership. The
+        calculation uses parallax or direct distance, proper motion, any available archive radial velocity and
+        their uncertainties. The model supplies one UVW draw at that position. Both views use those same
+        trajectories. The contours move with the models and refine when paused. The component
+        covariances evolve using local linear perturbations in MWPotential2014. Long extrapolations are
+        especially uncertain.
+      </p>
+      <p id="rosterNote"></p>
+      <p id="edition" hidden></p>
+    </dialog>
+    <script src="/scene-assets/galactic.js"></script>
+    <script type="module" src="/scene-assets/traceback.js?default=fog"></script>
+  </body>
+</html>

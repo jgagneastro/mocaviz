@@ -18,6 +18,7 @@ from markupsafe import Markup
 from .app import app as science
 from flask import g
 from . import moca_session, studio_data, team_access
+from . import association_scenes
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
@@ -218,6 +219,7 @@ def native_markup(slug):
 
 def install(app):
     """Keep the original scientific APIs and protected workspaces in charge."""
+    app.register_blueprint(association_scenes.pages)
     app.add_url_rule(
         "/design/<path:filename>",
         "design_asset",
@@ -291,6 +293,8 @@ def page():
         return redirect("/" + key + "?" + urlencode(params()))
     classic = (not verified or (moca_session.active() and key in tools
                                and key not in team_access.PRIVATE_MENU))
+    if key in association_scenes.ROUTES:
+        return association_scenes.page(key)
     if request.args.get("interface") == "classic" and classic:
         return
     if key in aliases and key not in tools:

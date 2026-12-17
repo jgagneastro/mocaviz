@@ -4,6 +4,9 @@ gaia-cmd|A|lab|cmd|Gaia colour–magnitude|Diagramme couleur–magnitude Gaia|Pl
 xyz|A|lab|cube|Galactic XYZ|Coordonnées galactiques XYZ|Rotate the solar neighbourhood and inspect individual stars in 3D.|Faites pivoter le voisinage solaire et examinez les étoiles en 3D.
 xyz-dual|A|lab|dual|XYZ and UVW|XYZ et UVW|Link the positions and velocities of nearby stars in two 3D views.|Reliez les positions et les vitesses des étoiles dans deux vues 3D.
 banyan-sigma|A|native|bars|BANYAN Σ|BANYAN Σ|Estimate association membership from astrometry and radial velocity.|Estimez la probabilité d’appartenance à partir de l’astrométrie et de la vitesse radiale.
+banyan-space|A|scene|cube|BANYAN Σ Space Explorer|Explorateur spatial BANYAN Σ|Explore association models in Galactic XYZ and velocity space.|Explorez les modèles d’associations en position XYZ et en vitesse UVW.
+traceback|A|scene|orbit|Traceback Explorer|Explorateur de trajectoires|Follow nearby associations through time in a Galactic potential.|Suivez les associations proches dans le potentiel galactique au fil du temps.
+dust-explorer|A|scene|wave|Dust Explorer|Explorateur de poussière|Compare three-dimensional dust maps along a sightline.|Comparez les cartes de poussière en trois dimensions sur une ligne de visée.
 group-hierarchy|A|native|tree|Group hierarchy|Hiérarchie des groupes|Trace the relationships between associations and their subgroups.|Parcourez les liens entre les associations et leurs sous-groupes.
 age-pdfs|A|native|curve|Age distributions|Distributions d’âge|Compare age constraints for an object or an association.|Comparez les contraintes sur l’âge d’un objet ou d’une association.
 moranta26-rotation|A|native|wave|Moranta 2026 rotation|Rotation · Moranta 2026|Inspect light curves, rotation periods and phase-folded signals.|Examinez les courbes de lumière, les périodes de rotation et les courbes repliées en phase.
