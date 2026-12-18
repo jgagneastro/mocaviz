@@ -35,6 +35,16 @@ class PublicCandidates(TestCase):
             self.assertIn(condition,sql)
         self.assertEqual(len(set(args[1])),26)
 
+        self.assertIn('b.best_ya IN (SELECT moca_aid FROM data_banyan_sigma_models',sql)
+        self.assertIn('ignored=0',sql)
+
+    def test_model_retirement_invalidates_snapshot(self):
+        before = catalogue.host_revision(['ABDMG','PISMG','TWA'])
+        after = catalogue.host_revision(['ABDMG','TWA'])
+        self.assertNotEqual(before,after)
+        self.assertNotEqual(after,catalogue.host_revision(['TWA','ABDMG']))
+        self.assertEqual(after,catalogue.host_revision(['ABDMG','TWA']))
+
     def test_encoding(self):
         rows=[(21,'HYA',0,0,1,1,2,3,4,5,6),(22,'CHYA',1,1,1,1,2,3,4,5,6)]
         buf=io.BytesIO()

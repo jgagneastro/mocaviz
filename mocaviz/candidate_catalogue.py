@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime
 import fcntl
 import gzip
+import hashlib
 import json
 import math
 import os
@@ -51,7 +52,9 @@ def query(c):
               b.combined_rv_id IS NOT NULL,b.distance_id IS NOT NULL,
               b.x_opt,b.y_opt,b.z_opt,b.u_opt,b.v_opt,b.w_opt
           FROM calc_banyan_sigma b JOIN moca_objects o USING(moca_oid)
-          WHERE b.moca_bsmdid=32 AND b.max_observables=1 AND b.ya_prob>=90""",
+          WHERE b.moca_bsmdid=32 AND b.max_observables=1 AND b.ya_prob>=90
+            AND b.best_ya IN (SELECT moca_aid FROM data_banyan_sigma_models
+                WHERE moca_bsmdid=32 AND ignored=0 AND moca_aid<>'FIELD')""",
           (ORIGIN, PILOT))
 
 
@@ -85,13 +88,20 @@ def pack(c, names, out):
     return len(seen)
 
 
-def refresh(directory, lock, log):
+def host_revision(names):
+    return hashlib.sha256(json.dumps(names, separators=(",", ":")).encode()).hexdigest()[:24]
+
+
+def refresh(directory, lock, log, revision):
     """Replace only a complete public snapshot. Single writer across Passenger processes."""
     tmp = directory / "building"
     try:
         with connect_public() as db:
             with db.cursor() as cursor:
                 names = hosts(cursor)
+                # A model was added or retired while this worker was starting.
+                if host_revision(names) != revision:
+                    return
             with db.cursor(pymysql.cursors.SSCursor) as cursor:
                 query(cursor)
                 with gzip.open(tmp, "wb", compresslevel=1) as stream:
@@ -116,7 +126,14 @@ def age(path):
 def points():
     # A long public query is shared across visitors. The first page can
     # display the model map and poll without holding a Passenger request open.
-    directory = Path(tempfile.gettempdir()) / f"mocaviz-candidates-v1-{os.geteuid()}"
+    # An indexed point references the ordered host list. Invalidate the
+    # snapshot immediately if that list changes, even within the one-hour TTL.
+    with connect_public() as db, db.cursor() as cursor:
+        names = hosts(cursor)
+    if not names:
+        abort(503)
+    revision = host_revision(names)
+    directory = Path(tempfile.gettempdir()) / f"mocaviz-candidates-v2-{os.geteuid()}-{revision}"
     directory.mkdir(mode=0o700, exist_ok=True)
     st = directory.lstat()
     if st.st_uid != os.geteuid() or not stat.S_ISDIR(st.st_mode) or st.st_mode & 0o077:
@@ -131,7 +148,7 @@ def points():
             lock.close()
         else:
             if age(path) > HOUR:
-                threading.Thread(target=refresh, args=(directory,lock,current_app.logger),
+                threading.Thread(target=refresh, args=(directory,lock,current_app.logger,revision),
                                  name="public-candidate-cache", daemon=True).start()
             else:
                 lock.close()
