@@ -38,6 +38,8 @@ import { drawArms } from './arms.js';
 import { loadManifest, loadModels, loadMembers, snapshot } from './catalog.js';
 import { fitKey, flagNote, defaultKey, releaseGuide } from './triage.js';
 
+const candidateEdition = document.documentElement.hasAttribute('data-candidates');
+let candidates, publicLayer;
 const $ = (id) => document.getElementById(id);
 const view = $('view'),
   front = view.getContext('2d'),
@@ -303,6 +305,7 @@ function velocityArrow() {
 }
 
 function sourceText(g) {
+  if (candidates) return 'Public set 32 · ' + fmt(g.nXYZ) + ' candidates';
   return g.source ? 'Reference stars · BSMDID 23' : 'No reference stars';
 }
 
@@ -328,6 +331,11 @@ function requestMembers(g, visible = true) {
   if (g.pending || g.error) return;
   const key = memberKey(g);
   if (cache.has(key)) return cache.get(key);
+  if (candidates) {
+    const sample = candidates.rows(g);
+    remember(cache, key, sample, 64, state.selected && memberKey(state.selected));
+    return sample;
+  }
   // Time mode can change g.n while a static UVW request is in flight.
   const expected = g.n;
   g.pending = true;
@@ -375,11 +383,11 @@ const crowding = (count) => clamp((1200 / Math.max(1, count)) ** 0.38, 0.35, 1);
 function members(active, now) {
   const desired = new Set();
   if (options.stars) {
-    if (active?.n) desired.add(active);
+    if (active?.n && (!candidates || candidates.models())) desired.add(active);
     if (state.selected?.nXYZ && ((velocityView() && !time.active()) ||
         state.items.some((o) => o.g === state.selected)))
       desired.add(state.selected);
-    if (state.auto?.n) desired.add(state.auto);
+    if (state.auto?.n && (!candidates || candidates.models())) desired.add(state.auto);
   }
   for (const g of desired) {
     if (!revealed.has(g)) revealed.set(g, {});
@@ -430,13 +438,26 @@ function members(active, now) {
       size = (w < 550 ? 8 : 11) * (1 + 0.28 * z) * crowded *
         (p.g === state.selected && velocityView() && !time.active() ? 1.32 : 1);
     front.globalAlpha = clamp((0.88 + 0.15 * z) * p.weight * crowded ** 0.55, 0, 1);
+    if (candidates && !p.r.fresh) front.globalAlpha *= count > 900 ? .36 : .7;
+    if (p.r.fresh) front.globalAlpha = Math.max(front.globalAlpha, .68 * p.weight);
     front.drawImage(GalacticXYZ.starLight(p.g.hex), p.x - size, p.y - size, size * 2, size * 2);
+    if (p.r.fresh) {
+      front.strokeStyle = p.g.hex;
+      front.lineWidth = 1.45;
+      front.beginPath();
+      front.arc(p.x, p.y, Math.max(4, size * .51), 0, 2 * Math.PI);
+      front.stroke();
+    }
   }
   front.restore();
   if (state.selected) {
     const g = state.selected;
     let info = '';
     if (!options.stars) info = 'Member layer off';
+    else if (candidates) {
+      const current = requestMembers(g);
+      info = fmt(current?.points.length || 0) + (velocityView() ? ' UVW' : ' XYZ') + ' · ' + fmt(count) + ' on screen';
+    }
     else if (time.active() && g.n) {
       info = time.memberStatus(g) || fmt(g.n) + ' model orbits · ' + fmt(count) + ' on screen';
     } else if (g.error) info = g.error;
@@ -450,7 +471,7 @@ function members(active, now) {
     $('rvSetting').hidden = !lineCount;
     if (lineCount) {
       $('rvKey').style.color = g.hex;
-      metric('rvCount', fmt(lineCount) + ' without an archive RV');
+      metric('rvCount', fmt(lineCount) + (candidates ? ' without a measured RV' : ' without an archive RV'));
       const visible = fmt(visibleLines) + (visibleLines === 1 ? ' line in view' : ' lines in view');
       metric('rvVisible', options.lineRange ? visible : 'Lines hidden');
     }
@@ -671,9 +692,11 @@ function draw(now) {
   const fading = updatePreviews(previews, state.hover, state.selected, now);
   if (groupHover.pending || fading) schedule();
   state.auto = flight ? null : proximity(state.items);
-  const active = state.hover || state.auto;
-  paintModels(state.items, previews, options, F);
-  drawContours();
+  const active = candidates && !candidates.models() ? state.selected : state.hover || state.auto;
+  const showModels = !candidates || candidates.models();
+  paintModels(showModels ? state.items : [], previews, options, F);
+  if (showModels) drawContours();
+  candidates?.draw(F, camera.center, displayed, state.selected, velocityView(), ratio, options.adaptive);
   state.stars = members(active, now);
   selectedOrbit();
   sun(front, F);
@@ -1200,6 +1223,7 @@ function optionsChanged() {
   options.lineRange = Number($('rvRange').value);
   for (const key of ['isolate', 'rims', 'adaptive', 'sparse', 'stars', 'velocity', 'labels', 'grid', 'panorama'])
     options[key] = $(key).checked;
+  if (candidates) options.stars = candidates.stars();
   $('modeNote').textContent = options.components
     ? 'Separate Gaussian ellipsoids for each association.'
     : 'The contours enclose approximately 68% and 95% of each group’s 3D probability.';
@@ -1270,10 +1294,11 @@ function fitAll() {
   overview(fullScale);
 }
 function preset() {
-  const viewName = new URLSearchParams(location.search).get('view');
+  const viewName = new URLSearchParams(location.search).get('view') || (candidates ? 'survey' : '');
   const scale =
     viewName === 'all' && state.groups.length
       ? fullScale
+      : viewName === 'survey' ? (velocityView() ? 48 : 224)
       : viewName === 'near'
         ? nearScale()
         : home.scale;
@@ -1297,6 +1322,7 @@ function prepareSpace() {
       '. Drag to orbit, scroll to zoom, Shift-drag to pan. Shift-click or tap to select and center a group. Search to zoom to it.',
   );
   state.all = state.rows.map((g) => inSpace(g, space));
+  if (candidates) state.all.forEach(candidates.setCounts);
   colorize(state.age);
   filters.bind(state.all, !!manifest.associationFlags);
   $('filters').disabled = false;
@@ -1330,7 +1356,7 @@ function switchSpace(next) {
   space = next;
   bookmark('space', velocityView() ? 'uvw' : null);
   prepareSpace();
-  time.bind();
+  if (!candidates) time.bind();
   Object.assign(camera, preset());
   const target = focus && state.all.find((g) => g.id === focus);
   if (target) {
@@ -1354,7 +1380,8 @@ function updateGuide() {
     fmt(set.rosters) +
     ' with members.' +
     (invalid.length ? ' Invalid mixture weights excluded for ' + invalid.join(', ') + '.' : '');
-  $('memberInfo').textContent = releaseGuide;
+  $('memberInfo').textContent = candidates ? publicLayer.guide : releaseGuide;
+  if (candidates) $('setInfo').textContent = fmt(set.count) + ' public groups. Use the three checkboxes to compare the samples at a fixed camera position. New candidates have a ring around them.';
   $('snapshot').textContent =
     'MOCAdb snapshot · ' +
     new Date(manifest.snapshot).toLocaleDateString('en-CA', {
@@ -1370,7 +1397,7 @@ async function loadSet(key, initial = false) {
   status.hidden = false;
   status.textContent = 'Loading ' + fmt(meta.count) + ' groups…';
   try {
-    const rows = await loadModels(meta);
+    const rows = await (candidates ? publicLayer.loadPublicModels(meta) : loadModels(meta));
     if (id !== requestID) return;
     if (rows.length !== meta.count) throw Error('Incomplete model set');
     const focus = pinned?.id || (initial && params.get('group'));
@@ -1390,7 +1417,7 @@ async function loadSet(key, initial = false) {
       return g;
     });
     prepareSpace();
-    time.attach(fitKey(set.key), initial ? params.get('time') : null);
+    if (!candidates) time.attach(fitKey(set.key), initial ? params.get('time') : null);
     $('sets').value = set.key;
     $('setName').textContent = 'BSMDID ' + set.key;
     if (!initial) bookmark('set', set.key);
@@ -1451,6 +1478,26 @@ async function start() {
       $('panorama').checked = false;
       $('panorama').disabled = true;
     });
+  if (candidateEdition) {
+    publicLayer = await import('./candidates.js');
+    candidates = publicLayer.candidateLayer({
+      schedule, bookmark, params,
+      changed() {
+        cache.clear();
+        revealed.clear();
+        clearHover();
+        options.stars = candidates.stars();
+        if (state.selected) $('rvFrames').hidden = true;
+        schedule();
+      },
+    });
+    options.stars = candidates.stars();
+    manifest = {sets:[{key:'32',name:'Gaia DR4',date:'2026-12-17',count:8001}],snapshot:new Date()};
+    $('sets').append(new Option('BSMDID 32','32'));
+    await loadSet('32',true);
+    if (state.rows.length && $('status').hidden) await candidates.start(state);
+    return;
+  }
   manifest = await loadManifest();
   const picker = $('sets');
   for (const s of manifest.sets) {

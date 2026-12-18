@@ -345,7 +345,7 @@ _lock = threading.RLock()
 _scenes = OrderedDict()
 
 
-def scene(c,private,k):
+def scene(c,private,k, *, candidates=False):
     c.execute("""SELECT moca_aid,coeff_amplitude,ROUND(EXP(ln_nobj)),
     x_cen,y_cen,z_cen,xx_covar,xy_covar,xz_covar,yy_covar,yz_covar,zz_covar,
     u_cen,v_cen,w_cen,uu_covar,uv_covar,uw_covar,vv_covar,vw_covar,ww_covar,
@@ -357,7 +357,7 @@ def scene(c,private,k):
          LEFT JOIN data_association_ages d ON d.moca_aid=a.moca_aid AND d.adopted=1 AND d.ignored=0
          GROUP BY a.moca_aid,a.name ORDER BY a.moca_aid""")
     info={a:(n,d) for a,n,d in c.fetchall()}
-    stars=counts(c,private)
+    stars={} if candidates else counts(c,private)
     # Only reuse numerical rendering work when this caller's complete query
     # produces the same rows. In particular a revoked login cannot hit its cache.
     key=(private,k,hashlib.sha256(repr((rows,info,stars)).encode()).digest())
@@ -438,3 +438,40 @@ def texture(name):
     res.set_etag(MAP_FILES[name])
     res.headers["Cache-Control"] = "public, max-age=86400"
     return res.make_conditional(request)
+
+# Direct URL only. Keep this edition out of the public and team tool menus.
+@pages.get("/banyan-candidates")
+def public_candidates():
+    res = page("banyan-space")
+    doc = res.get_data(as_text=True)
+    doc = doc.replace("<html ", "<html data-candidates ", 1)
+    doc = doc.replace("BANYAN Space Explorer", "BANYAN Candidate Explorer")
+    doc = doc.replace(">Space Explorer</span>", ">Candidate Explorer</span>")
+    doc = doc.replace("app.js?arms=1", "app.js?candidates=1")
+    doc = doc.replace("</head>", '<meta name="robots" content="noindex"><link rel="stylesheet" href="/scene-assets/candidates.css"></head>')
+    res.set_data(doc)
+    res.headers["X-Robots-Tag"] = "noindex"
+    res.headers["Cache-Control"] = "private, no-store"
+    return res
+
+
+@pages.get("/api/banyan-candidates/models")
+def candidate_models():
+    from .candidate_catalogue import connect_public, hosts
+    with connect_public() as db, db.cursor() as c:
+        if not hosts(c):
+            abort(404)
+        blob = scene(c,False,32,candidates=True)
+    zipped = request.accept_encodings["gzip"] > 0
+    res = Response(blob if zipped else gzip.decompress(blob),mimetype="application/json")
+    if zipped:
+        res.headers["Content-Encoding"] = "gzip"
+    res.headers.update({"Vary":"Accept-Encoding", "Cache-Control":"private, no-store",
+                        "X-Robots-Tag":"noindex"})
+    return res
+
+
+@pages.get("/api/banyan-candidates/points")
+def candidate_points():
+    from .candidate_catalogue import points
+    return points()

@@ -1,0 +1,34 @@
+#candidatePoints {pointer-events:none}
+#candidateKey {
+  width: 219px;
+  padding: 11px 13px 10px;
+  margin-top: 10px;
+  pointer-events: auto;
+  color: #e6eff9;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  box-sizing: border-box;
+}
+#candidateKey .sampleTitle {display:flex;align-items:center;justify-content:space-between;padding-bottom:7px;border-bottom:1px solid #b1d5ff24;margin-bottom:5px}
+#candidateKey .sampleTitle span,#sampleNote {font-size:11px;color:#a5bacc}
+#candidateKey label {cursor:pointer;display:grid;align-items:center;grid-template-columns:16px 14px auto 1fr;gap:6px;min-height:28px}
+#candidateKey label:hover {color:white}
+#candidateKey input {margin:0;accent-color:#66e4ce;cursor:pointer;width:14px;height:14px}
+#candidateKey output {text-align:right;color:#daedfc;font-size:12px}
+#candidateKey label:has(input:not(:checked)) {color:#9faec4}
+#candidateKey label:has(input:not(:checked)) :is(i,output){opacity:.55}
+#candidateKey i {display:block;justify-self:center;border-radius:50%;box-sizing:border-box}
+#previous+i {width:5px;height:5px;background:#d3f5ff;box-shadow:0 0 5px 1px #86dbff87}
+#new+i {width:10px;height:10px;border:1.5px solid #9be6de;box-shadow:0 0 5px #7cfce965}
+#models+i {width:15px;height:9px;border:1px solid #c4abff;background:#b492ff4a;transform:rotate(-29deg)}
+#sampleNote {display:block;margin-top:6px;line-height:1.4}
+#sampleNote.error {color:#ffa892}
+@media(max-width:730px),(max-height:500px) {
+ #candidateKey {font-size:12px;width:175px;padding:6px 8px;margin-top:6px}
+ #candidateKey label {gap:3px;min-height:25px}
+ #candidateKey output {font-size:11px}
+ #candidateKey .sampleTitle {font-size:11px;padding-bottom:4px;margin-bottom:2px}
+ #candidateKey .sampleTitle span,#sampleNote {font-size:10px}
+ #sampleNote {margin-top:2px}
+}
