@@ -17,13 +17,34 @@ export async function loadPublicModels(meta) {
   return groups;
 }
 
+// An older worker can still serve a pre-hold public snapshot. Mirror
+// candidate_catalogue.PILOT_HOLD before computing counts, indices or GPU data.
+const pilotHold = new Set([6388426, 6388432]);
+function eligibleRecords(words) {
+  const skip = [];
+  for (let i=0; i<words.length; i+=8) {
+    if (pilotHold.has(words[i])) skip.push(i);
+  }
+  if (!skip.length) return words;
+  const kept = new Uint32Array(words.length - 8*skip.length);
+  let start=0, dest=0;
+  for (const i of skip) {
+    kept.set(words.subarray(start,i),dest);
+    dest+=i-start;
+    start=i+8;
+  }
+  kept.set(words.subarray(start),dest);
+  return kept;
+}
+
 export function decode(data) {
   const size = new DataView(data).getUint32(0,true);
   const offset = 4+size;
   const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,size)));
   if (meta.model!==32 || meta.version!==1 || offset%4 || (data.byteLength-offset)%32 || !meta.hosts.length)
     throw Error('Invalid set 32 packet');
-  const u = new Uint32Array(data,offset), f = new Float32Array(data,offset);
+  const u = eligibleRecords(new Uint32Array(data,offset));
+  const f = new Float32Array(u.buffer,u.byteOffset,u.length);
   const indices = meta.hosts.map(()=>[]);
   const hosts = new Map(meta.hosts.map((id,i)=>[id,i]));
   const stats = meta.hosts.map(()=>[0,0,0,0,0]);
