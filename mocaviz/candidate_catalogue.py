@@ -21,6 +21,9 @@ from flask import Response, abort, current_app, jsonify, send_file, request
 # Initial public pilot predates the single search provenance used subsequently.
 PILOT = (6388423, 6388424, 6388426, 6388427, 6388430, 6388432, 6388636, 6388637, 6388638, 6388639, 6388640, 6388641, 6388642, 6388643, 6388644, 6388645, 6388646, 6388649, 6388650, 6388652, 6388655, 6388657, 6388659, 6388660, 6388661, 6388662)
 ORIGIN = "Gaia DR4 BANYAN Sigma candidate search, Dec 2026"
+# Two pilot sources lack an explicit Gaia astrometric quality flag.
+# Hold them out of both populations until they can be reviewed.
+PILOT_HOLD = (6388426, 6388432)
 HOUR = 3600
 # Little-endian, 32 bytes per star. Numeric IDs, no names or query strings.
 STAR = struct.Struct("<I H B B 6f")
@@ -53,9 +56,10 @@ def query(c):
               b.x_opt,b.y_opt,b.z_opt,b.u_opt,b.v_opt,b.w_opt
           FROM calc_banyan_sigma b JOIN moca_objects o USING(moca_oid)
           WHERE b.moca_bsmdid=32 AND b.max_observables=1 AND b.ya_prob>=90
+            AND b.moca_oid NOT IN %s
             AND b.best_ya IN (SELECT moca_aid FROM data_banyan_sigma_models
                 WHERE moca_bsmdid=32 AND ignored=0 AND moca_aid<>'FIELD')""",
-          (ORIGIN, PILOT))
+          (ORIGIN, PILOT, PILOT_HOLD))
 
 
 def pack(c, names, out):
@@ -89,7 +93,8 @@ def pack(c, names, out):
 
 
 def host_revision(names):
-    return hashlib.sha256(json.dumps(names, separators=(",", ":")).encode()).hexdigest()[:24]
+    scope = (names, ORIGIN, PILOT, PILOT_HOLD)
+    return hashlib.sha256(json.dumps(scope, separators=(",", ":")).encode()).hexdigest()[:24]
 
 
 def refresh(directory, lock, log, revision):
@@ -127,7 +132,7 @@ def points():
     # A long public query is shared across visitors. The first page can
     # display the model map and poll without holding a Passenger request open.
     # An indexed point references the ordered host list. Invalidate the
-    # snapshot immediately if that list changes, even within the one-hour TTL.
+    # snapshot on a change in hosts or candidate eligibility, even within the hour.
     with connect_public() as db, db.cursor() as cursor:
         names = hosts(cursor)
     if not names:

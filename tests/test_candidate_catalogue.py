@@ -34,6 +34,9 @@ class PublicCandidates(TestCase):
         for condition in ('b.moca_bsmdid=32','b.max_observables=1','b.ya_prob>=90','JOIN moca_objects'):
             self.assertIn(condition,sql)
         self.assertEqual(len(set(args[1])),26)
+        self.assertIn('b.moca_oid NOT IN %s', sql)
+        self.assertEqual(set(args[2]), {6388426, 6388432})
+        self.assertTrue(set(args[2]) <= set(args[1]))
 
         self.assertIn('b.best_ya IN (SELECT moca_aid FROM data_banyan_sigma_models',sql)
         self.assertIn('ignored=0',sql)
@@ -44,6 +47,11 @@ class PublicCandidates(TestCase):
         self.assertNotEqual(before,after)
         self.assertNotEqual(after,catalogue.host_revision(['TWA','ABDMG']))
         self.assertEqual(after,catalogue.host_revision(['ABDMG','TWA']))
+
+    def test_candidate_quality_change_invalidates_snapshot(self):
+        current = catalogue.host_revision(['ABDMG', 'TWA'])
+        with patch.object(catalogue, 'PILOT_HOLD', ()):
+            self.assertNotEqual(current, catalogue.host_revision(['ABDMG', 'TWA']))
 
     def test_encoding(self):
         rows=[(21,'HYA',0,0,1,1,2,3,4,5,6),(22,'CHYA',1,1,1,1,2,3,4,5,6)]
