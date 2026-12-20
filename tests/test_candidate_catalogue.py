@@ -66,3 +66,86 @@ class PublicCandidates(TestCase):
         for bad in [rows*2, [], [(11,'X',0,0,0,1,2,3,4,5,6)],[(11,'HYA',0,0,0,1,None,3,4,5,6)]]:
             with self.assertRaises(ValueError):
                 catalogue.pack(bad,['HYA','CHYA'],io.BytesIO())
+
+    def test_candidate_page_uses_new_assets_and_guide(self):
+        html=Client(application, Response).get('/banyan-candidates?models=0&space=uvw').text
+        for marker in ['app.js?candidates=2','candidates.css?v=2','/en/gaia-dr4-banyan-sigma-candidates']:
+            self.assertIn(marker, html)
+
+    def test_validated_class_not_just_contamination(self):
+        from hashlib import sha256
+        release=(b'moca_oid,best_ya,observables,class_id,expected_contamination_rate\n'
+                 b'21,X,"pm,rv,plx",0,0.3\n22,X,"pm,plx",1,7.44\n23,Y,"pm,plx",0,19.99\n')
+        with patch.object(catalogue,'RELEASE_SHA',sha256(release).hexdigest()):
+            self.assertEqual(catalogue.read_classes(io.BytesIO(release)),{21:('X',7),23:('Y',5)})
+            with self.assertRaisesRegex(ValueError,'checksum'):
+                catalogue.read_classes(io.BytesIO(release+b'extra'))
+
+    def test_only_eligible_current_rows_of_same_host_and_rv_mode(self):
+        rows=[(21,'X',1,1,1),(22,'X',1,0,1),(23,'Y',1,0,1),(24,'X',0,1,1),
+              (25,'Y',0,0,0),(26,'X',1,1,1),(27,'Y',1,0,1)]
+        labels={'21':['X',7], '23':['Y',5], '24':['X',7], '26':['Y',7], '27':['Y',7], '28':['X',7]}
+        buf=io.BytesIO()
+        catalogue.pack([row+(1,2,3,4,5,6) for row in rows],['X','Y'],buf)
+        for sample,expected in [('high',[21,23]),('new',[21,22,23,26,27]),('previous',[24,25]),('previous-rv',[24])]:
+            with self.subTest(sample=sample):
+                buf.seek(0)
+                out=io.BytesIO()
+                catalogue.filtered(buf,out,sample,labels)
+                content=out.getvalue()
+                end=4+struct.unpack_from('<I',content)[0]
+                self.assertEqual(json.loads(content[4:end])['sample'],sample)
+                self.assertEqual(end%4,0)
+                self.assertEqual([r[0] for r in catalogue.STAR.iter_unpack(content[end:])],expected)
+        with self.assertRaises(ValueError):
+            catalogue.filtered(io.BytesIO(buf.getvalue()[:-1]),io.BytesIO(),'new')
+
+    def test_subsets_expire_with_the_public_packet(self):
+        import gzip
+        import os
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            full=Path(tmp)/'points.gz'
+            sub=Path(tmp)/'new.gz'
+            with gzip.open(full,'wb') as f:
+                catalogue.pack([(21,'X',1,0,1,1,2,3,4,5,6)],['X'],f)
+            catalogue.variant(sub,full,'new',None)
+            self.assertEqual(sub.stat().st_mtime_ns,full.stat().st_mtime_ns)
+            os.utime(full, (1,1))
+            self.assertNotEqual(sub.stat().st_mtime_ns,full.stat().st_mtime_ns)
+
+    def test_public_route_and_cache_boundaries(self):
+        import gzip
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp, patch.object(catalogue, 'connect_public'), \
+                patch.object(catalogue, 'hosts', return_value=['A']), \
+                patch.object(catalogue, 'cache_directory', return_value=Path(tmp)):
+            full=Path(tmp)/'points.gz'
+            with gzip.open(full,'wb') as f:
+                catalogue.pack([(21,'A',1,1,1,1,2,3,4,5,6),(22,'A',0,1,1,6,5,4,3,2,1)],['A'],f)
+            index=Path(tmp)/('labels-'+catalogue.RELEASE_SHA+'.json')
+            index.write_text('{"21":["A",7]}')
+            high=Path(tmp)/('high'+catalogue.RELEASE_SHA+'.gz')
+            catalogue.variant(high,full,'high',index)
+            client=Client(application, Response)
+            url='/api/banyan-candidates/points'
+            self.assertEqual(client.get(url+'?sample=unchecked').status_code,400)
+            with client.get(url+'?sample=high&set=34',headers={'Accept-Encoding':'gzip'}) as res:
+                self.assertEqual(res.status_code,200)
+                self.assertEqual(res.headers['Content-Encoding'],'gzip')
+                self.assertIn('no-store',res.headers['Cache-Control'])
+                packet=gzip.decompress(res.data)
+                self.assertEqual(len(packet),int(res.headers['X-Catalogue-Bytes']))
+                self.assertEqual(packet,gzip.decompress(high.read_bytes()))
+                self.assertIn(b'"model":32',packet)
+            self.assertEqual(client.get(url).data,gzip.decompress(full.read_bytes()))
+            with patch.object(catalogue.threading, 'Thread') as thread:
+                # Starting a new subset must not fall back to the all-stars packet.
+                res=client.get(url+'?sample=new')
+                self.assertEqual(res.status_code,202)
+                self.assertEqual(res.json,{'wait':True})
+                thread.return_value.start.assert_called_once()
+                thread.call_args.kwargs['target']()
+                self.assertEqual(client.get(url+'?sample=new').status_code,200)

@@ -588,6 +588,7 @@ function annotate(active, stars, now) {
 let lastSky;
 function drawSky() {
   const showSky = !velocityView() && options.panorama;
+  if (showSky && candidateEdition && candidates) requestSky();
   poles?.(camera.yaw, camera.tilt, h, showSky);
   if (!showSky || !skySphere) {
     if (lastSky) panorama.clearRect(0, 0, w, h);
@@ -712,6 +713,7 @@ function draw(now) {
   // Start the introduction on the first visible map, after loading or a hidden PE tab.
   if (selectionHint.hidden && result.visible) {
     selectionHint.hidden = false;
+    if (candidateEdition) return;
     const intro = selectionHint.cloneNode(true);
     intro.setAttribute('aria-hidden', 'true');
     map.append(intro);
@@ -1381,7 +1383,7 @@ function updateGuide() {
     ' with members.' +
     (invalid.length ? ' Invalid mixture weights excluded for ' + invalid.join(', ') + '.' : '');
   $('memberInfo').textContent = candidates ? publicLayer.guide : releaseGuide;
-  if (candidates) $('setInfo').textContent = fmt(set.count) + ' public groups. Use the three checkboxes to compare the samples at a fixed camera position. New candidates have a ring around them.';
+  if (candidates) $('setInfo').textContent = fmt(set.count) + ' public groups. Use the layer controls to compare samples at a fixed camera position. New candidates have a ring around them.';
   $('snapshot').textContent =
     'MOCAdb snapshot · ' +
     new Date(manifest.snapshot).toLocaleDateString('en-CA', {
@@ -1395,7 +1397,7 @@ async function loadSet(key, initial = false) {
   let meta = manifest.sets.find((x) => x.key === key) || manifest.sets[0];
   const status = $('status');
   status.hidden = false;
-  status.textContent = 'Loading ' + fmt(meta.count) + ' groups…';
+  status.textContent = candidates ? 'Loading public models and stars…' : 'Loading ' + fmt(meta.count) + ' groups…';
   try {
     const rows = await (candidates ? publicLayer.loadPublicModels(meta) : loadModels(meta));
     if (id !== requestID) return;
@@ -1464,8 +1466,12 @@ async function loadSet(key, initial = false) {
 function description(s) {
   return 'BSMDID ' + s.key + (s.adopted ? ' · adopted' : '') + ' · ' + fmt(s.count) + ' groups';
 }
-async function start() {
+let skyRequested = false;
+function requestSky() {
+  if (skyRequested) return;
+  skyRequested = true;
   const image = new Image();
+  if (candidateEdition) image.fetchPriority = 'low';
   image.src = '/published-dust/sky.jpg';
   image
     .decode()
@@ -1478,8 +1484,11 @@ async function start() {
       $('panorama').checked = false;
       $('panorama').disabled = true;
     });
+}
+async function start() {
+  if (!candidateEdition) requestSky();
   if (candidateEdition) {
-    publicLayer = await import('./candidates.js');
+    publicLayer = await import('./candidates.js?v=2');
     candidates = publicLayer.candidateLayer({
       schedule, bookmark, params,
       changed() {
@@ -1495,7 +1504,7 @@ async function start() {
     manifest = {sets:[{key:'32',name:'Gaia DR4',date:'2026-12-17',count:8001}],snapshot:new Date()};
     $('sets').append(new Option('BSMDID 32','32'));
     await loadSet('32',true);
-    if (state.rows.length && $('status').hidden) await candidates.start(state);
+    if (state.rows.length) candidates.start(state);
     return;
   }
   manifest = await loadManifest();

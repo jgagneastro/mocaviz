@@ -3,7 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const count = (n) => n.toLocaleString('en-US');
 const base = '/api/banyan-candidates/';
-export const guide = 'Both layers use the public set 32 maximum-observables classification with joint association probability ≥90%. The leading association sets each color. Previous means already in MOCAdb. New means added by the Gaia DR4 search, including its pilot. The snapshot date appears under the layer controls. This threshold does not guarantee 90% purity.';
+export const guide = 'Both layers use the public set 32 maximum-observables classification with joint association probability ≥90%. The leading association sets each color. Previous means already in MOCAdb. New means added by the Gaia DR4 search, including its pilot. High confidence selects new stars with the validated v1.0 label, estimated contamination below 20%, and the same host and set of observables in the current public sample. It excludes unclassified additions. Previous stars can be shown independently. This threshold does not guarantee 90% purity.';
 export async function loadPublicModels(meta) {
   const res = await fetch(base+'models', { cache:'no-store' });
   if (!res.ok) throw Error('Public model catalogue unavailable. Please reload.');
@@ -44,6 +44,9 @@ export function decode(data) {
   if (meta.model!==32 || meta.version!==1 || offset%4 || (data.byteLength-offset)%32 || !meta.hosts.length)
     throw Error('Invalid set 32 packet');
   const u = eligibleRecords(new Uint32Array(data,offset));
+  return indexRecords(meta,u);
+}
+function indexRecords(meta,u) {
   const f = new Float32Array(u.buffer,u.byteOffset,u.length);
   const indices = meta.hosts.map(()=>[]);
   const hosts = new Map(meta.hosts.map((id,i)=>[id,i]));
@@ -97,7 +100,7 @@ void main() {
     (.94*exp(-38.*(d-.62)*(d-.62))+.48*exp(-12.*d*d));
   color=vec4(tint.rgb,a*tint.a);
 }`;
-function gpu(gl, data) {
+function gpu(gl) {
   const prog=gl.createProgram();
   for (const [kind,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]) {
     const sh=gl.createShader(kind);
@@ -110,7 +113,7 @@ function gpu(gl, data) {
   gl.useProgram(prog);
   const loc=(name)=>gl.getUniformLocation(prog,name);
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER,data.u,gl.STATIC_DRAW);
+  let uploaded;
   gl.vertexAttribIPointer(0,1,gl.UNSIGNED_INT,32,4);
   gl.vertexAttribPointer(1,3,gl.FLOAT,false,32,8);
   gl.vertexAttribPointer(2,3,gl.FLOAT,false,32,20);
@@ -120,7 +123,11 @@ function gpu(gl, data) {
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
   gl.enable(gl.BLEND);
   gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-  return (F,palette,layers,velocity,ratio,sizes)=>{
+  return (data,F,palette,layers,velocity,ratio,sizes)=>{
+    if (uploaded!==data) {
+      gl.bufferData(gl.ARRAY_BUFFER,data.u,gl.STATIC_DRAW);
+      uploaded=data;
+    }
     gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,palette.length/1024,0,gl.RGBA,gl.UNSIGNED_BYTE,palette);
@@ -136,9 +143,9 @@ function gpu(gl, data) {
     }
   };
 }
-function software(ctx,{u,f,indices}) {
+function software(ctx) {
   // Splat each included star into the same projection on WebGL-free clients.
-  return (F,palette,layers,velocity,ratio,sizes)=>{
+  return ({u,f,indices},F,palette,layers,velocity,ratio,sizes)=>{
     const w=ctx.canvas.width, h=ctx.canvas.height;
     const image=ctx.createImageData(w,h), rgba=image.data;
     const {center:c,right:r,down:d}=F;
@@ -174,6 +181,40 @@ function software(ctx,{u,f,indices}) {
     ctx.putImageData(image,0,0);
   };
 }
+const samples = {high:'high-confidence stars', new:'new candidates', previous:'previous stars', 'previous-rv':'previous stars with RVs'};
+
+async function download(sample, signal, report) {
+  const path=base+'points?sample='+sample;
+  let res;
+  for (;;) {
+    res=await fetch(path,{cache:'no-store',signal});
+    if (res.status!==202) break;
+    report('Preparing '+samples[sample]+'…');
+    const delay=Math.min(6,Math.max(1,Number(res.headers.get('Retry-After'))||2));
+    await new Promise(resolve=>setTimeout(resolve,1000*delay));
+  }
+  if (!res.ok) throw Error('Could not load '+samples[sample]+'.');
+  const size=Number(res.headers.get('X-Catalogue-Bytes'));
+  let bytes;
+  if (res.body && size>0 && size<=128*1024*1024) {
+    const reader=res.body.getReader();
+    bytes=new Uint8Array(size);
+    let done=0;
+    for (;;) {
+      const chunk=await reader.read();
+      if (chunk.done) break;
+      bytes.set(chunk.value,done);
+      done+=chunk.value.length;
+      report('Loading '+samples[sample],done/size);
+    }
+    if (done!==size) throw Error('Incomplete star download.');
+  } else bytes=new Uint8Array(await res.arrayBuffer());
+  report('Plotting '+samples[sample]+'…');
+  const packet=decode(bytes.buffer);
+  if (packet.meta.sample!==sample) throw Error('Unexpected candidate sample.');
+  return packet;
+}
+
 export function candidateLayer({schedule, changed, bookmark, params}) {
   let canvas=document.createElement('canvas'),data,paint,palette;
   canvas.id='candidatePoints';
@@ -187,70 +228,138 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
   box.className='glass'; box.id='candidateKey';
   box.setAttribute('aria-label','Candidate layers');
   box.innerHTML=`<div class="sampleTitle"><b>Gaia DR4</b><span>Set 32 · P ≥ 90%</span></div>
-    <label><input id="previous" type="checkbox" checked><i></i>Previous <output id="nPrevious">…</output></label>
-    <label><input id="new" type="checkbox" checked><i></i>New <output id="nNew">…</output></label>
-    <label><input id="models" type="checkbox" checked><i></i>Models <output id="nModels">…</output></label>
-    <small role="status" id="sampleNote">Loading public candidates…</small>`;
+    <label><input id="new" type="checkbox"><i></i>New <output id="nNew">…</output></label>
+    <label class="quality" title="New candidates in the validated high-confidence class of the public v1.0 catalog"><input id="highConfidence" type="checkbox">High confidence only</label>
+    <label><input id="previous" type="checkbox"><i></i>Previous <output id="nPrevious">—</output></label>
+    <label><input id="models" type="checkbox"><i></i>Models <output id="nModels">…</output></label>
+    <small id="sampleNote"></small>
+    <details id="coverage"><summary>Coverage &amp; selection</summary>
+      Many distant matches at Galactic longitudes 300°–360° still await catalog processing. The map is incomplete there.
+      UVW shows velocities, not sky directions. Select a group to see lines for stars missing an RV.
+      High confidence uses the validated v1.0 class for new stars only.
+      <a href="https://mocadb.ca/${document.documentElement.lang}/gaia-dr4-banyan-sigma-candidates#candidate-classes" target="_blank" rel="noopener">Selection criteria ↗</a>
+    </details>`;
   document.querySelector('.northwest').append(box);
-  $('edition').textContent=guide+' Use Display → Adaptive depth to fade distant stars along the viewing axis. The layer totals include all filtered groups, even outside the view.';
+  const loader=document.createElement('div');
+  loader.id='candidateLoad';loader.className='glass';loader.hidden=true;
+  loader.innerHTML='<strong role="status" id="starMessage"></strong><span id="starPercent"></span><progress max="1" aria-label="Star download"></progress><button hidden type="button">Retry</button>';
+  $('status').after(loader);
+  const bar=loader.querySelector('progress'), retry=loader.querySelector('button');
+  $('edition').textContent=guide+' Use Display → Adaptive depth to fade distant stars along the viewing axis. Totals include all filtered groups, even outside the view.';
   $('timeHelp').hidden = true;
   $('timeHelp').previousElementSibling.textContent='XYZ and UVW use the optimal coordinates of the leading public BANYAN Σ hypothesis. For stars without a distance measurement, the position is model-dependent. UVW points require a measured radial velocity. Select a group to see the allowed velocity lines for those without one. Each line passes through the transverse velocity at the adopted optimal distance. Its default range is −50 to +50 km/s.';
-  const keys=['previous','new','models'];
-  const layers=keys.map(k=>params.get(k)!=='0');
-  for (const [j,key] of keys.entries()) {
+  const layers=[params.get('previous')==='1',params.get('new')!=='0',params.get('models')!=='0'];
+  const high=$('highConfidence');
+  high.checked=params.get('confidence')!=='all';
+  high.onchange=()=>{
+    bookmark('confidence',high.checked?null:'all');
+    sync();
+  };
+  for (const [j,key] of ['previous','new','models'].entries()) {
     const e=$(key); e.checked=layers[j];
     e.onchange=()=>{
       layers[j]=e.checked;
-      bookmark(key,e.checked?null:'0');
-      changed();schedule();
+      bookmark(key,j===0?(e.checked?'1':null):(e.checked?null:'0'));
+      sync();
     };
   }
+
+  let state, active=[], desired=[], velocity=params.get('space')==='uvw', focus=params.has('group');
+  const ready=new Map(), pending=new Map(), errors=new Map();
+  const gl=canvas.getContext('webgl2',{alpha:true,antialias:false});
+  if (gl) {
+    try {
+      paint=gpu(gl);
+      canvas.addEventListener('webglcontextrestored',()=>{paint=gpu(gl);schedule();});
+    } catch {
+      const old=canvas;
+      canvas=old.cloneNode(false);old.replaceWith(canvas);
+    }
+  }
   function setCounts(g) {
-    if(!data)return;
+    if(!data) { g.total=g.nXYZ=g.nUVW=g.n=0;return; }
     const i=data.hosts.get(g.id);
-    if(i===undefined)throw Error('The public group list changed. Please reload.');
     g.packet=i;
     const [a,b,c,d]=data.stats[i];
     g.total=g.nXYZ=a+b;g.nUVW=c+d;
     g.n=g.space==='uvw'?c+d:a+b;
   }
-  const first = fetch(base+'points',{cache:'no-store'}).catch(()=>null);
-  async function start(state) {
-    try {
-      let res = await first;
-      do {
-        if (!res || res.status===202) res=await fetch(base+'points',{cache:'no-store'});
-        if (res.status===202) {
-          $('sampleNote').textContent='Preparing public catalogue…';
-          await new Promise(r=>setTimeout(r,6000));
-        }
-      } while(res.status===202);
-      if(!res.ok) throw Error('Catalogue unavailable. Reload to retry.');
-      const packet=decode(await res.arrayBuffer());
-      if(packet.hosts.size!==state.all.length) throw Error('The public model list changed. Please reload.');
-      data=packet;
-      for(const g of state.all)setCounts(g);
-      palette=new Uint8Array(Math.ceil(data.hosts.size/256)*1024);
-      const gl=canvas.getContext('webgl2',{alpha:true,antialias:false});
-      if (gl) {
-        try {paint=gpu(gl,data);}
-        catch {
-          const old=canvas;
-          canvas=old.cloneNode(false);old.replaceWith(canvas);
-        }
-      }
-      if (!paint)paint=software(canvas.getContext('2d'),data);
-      canvas.addEventListener('webglcontextrestored',()=>{paint=gpu(gl,data);schedule();});
-      $('snapshot').textContent='Public MOCAdb snapshot · '+new Date(data.meta.date).toLocaleString();
-      $('sampleNote').textContent='Public · '+new Date(data.meta.date).toLocaleDateString('en-CA');
-      $('sampleNote').title=guide;
-      changed();schedule();
-    } catch(err) {
-      data=null;
-      $('sampleNote').textContent=err.message;
-      $('sampleNote').classList.add('error');
-    }
+  function progress() {
+    const failed=desired.find(k=>errors.has(k));
+    const job=pending.get(desired.find(k=>pending.has(k)));
+    loader.hidden=!failed&&!job;
+    $('map').setAttribute('aria-busy',String(!!job));
+    if (loader.hidden) return;
+    loader.classList.toggle('partial',!!data);
+    const msg=failed?errors.get(failed):job.message;
+    if ($('starMessage').textContent!==msg) $('starMessage').textContent=msg;
+    retry.hidden=!failed;bar.hidden=!!failed;
+    const value=failed?null:job.fraction;
+    if (value==null) bar.removeAttribute('value'); else bar.value=value;
+    $('starPercent').textContent=value==null?'':Math.floor(value*100)+'%';
   }
+  retry.onclick=()=>{errors.clear();sync();};
+  function request(k) {
+    const job={controller:new AbortController(),message:'Loading '+samples[k]+'…'};
+    pending.set(k,job);
+    download(k,job.controller.signal,(message,fraction)=>{
+      if (pending.get(k)!==job) return;
+      Object.assign(job,{message,fraction});progress();
+    }).then(packet=>{
+      if (pending.get(k)===job) ready.set(k,packet);
+    }).catch(()=>{
+      if (pending.get(k)===job) errors.set(k,'Could not load '+samples[k]+'.');
+    }).finally(()=>{
+      if (pending.get(k)!==job)return;
+      pending.delete(k);sync();
+    });
+  }
+  function sync() {
+    high.disabled=!layers[1];
+    desired=[];
+    if (layers[1]) desired.push(high.checked?'high':'new');
+    if (layers[0]) desired.push(velocity&&!focus&&!ready.has('previous')?'previous-rv':'previous');
+    for (const [k,job] of pending) if (!desired.includes(k)) {
+      pending.delete(k);job.controller.abort();
+    }
+    const packets=[];
+    for (const k of desired) {
+      const packet=ready.get(k);
+      if (packet && state && (packet.hosts.size!==state.all.length || state.all.some(g=>!packet.hosts.has(g.id)))) {
+        errors.set(k,'Public models changed. Reload the page.');
+        ready.delete(k);
+      }
+      if (!ready.has(k) && !pending.has(k) && !errors.has(k)) request(k);
+      const current=ready.get(k) || (k==='previous' && velocity && ready.get('previous-rv'));
+      if (current) packets.push(current);
+    }
+    if (state && (packets.length!==active.length || packets.some((p,i)=>p!==active[i]))) {
+      active=packets;
+      data=active[0];
+      if (active.length===2) {
+        const [a,b]=active;
+        if (a.meta.date!==b.meta.date || a.meta.hosts.some((name,i)=>name!==b.meta.hosts[i])) {
+          // An hourly refresh landed between two requests. Fetch the older layer again.
+          ready.delete((a.meta.date<b.meta.date?a:b).meta.sample);
+          active=[];
+          return sync();
+        }
+        const words=new Uint32Array(a.u.length+b.u.length);
+        words.set(a.u);words.set(b.u,a.u.length);
+        data=indexRecords(a.meta,words);
+      }
+      state.all.forEach(setCounts);
+      if (data) {
+        palette=new Uint8Array(Math.ceil(data.hosts.size/256)*1024);
+        if (!paint) paint=software(canvas.getContext('2d'));
+        $('snapshot').textContent='Public MOCAdb snapshot · '+new Date(data.meta.date).toLocaleString();
+      } else canvas.width=canvas.width;
+    }
+    if (state) changed();
+    progress();
+  }
+  sync();
+  function start(scene) {state=scene;sync();}
   function rows(g) {
     const points=[],lines=[];
     if(!data) return {points,lines};
@@ -271,16 +380,27 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
     }
     return {points,lines};
   }
-  function draw(F,center,groups,selected,velocity,dpr,adaptive) {
+  function draw(F,center,groups,selected,uvw,dpr,adaptive) {
+    if (velocity!==uvw || focus!==!!selected) {
+      velocity=uvw;focus=!!selected;sync();
+    }
     const update=(name,value)=>{if ($(name).textContent!==value) $(name).textContent=value;};
     update('nModels',count(groups.length));
-    if(!data||!paint)return;
+    const haveNew=layers[1]&&active.some(p=>['high','new'].includes(p.meta.sample));
+    const havePrevious=layers[0]&&active.some(p=>p.meta.sample.startsWith('previous'));
+    if (!haveNew) update('nNew',layers[1]?'…':'—');
+    if (!havePrevious) update('nPrevious',layers[0]?'…':'—');
+    if (!data||!paint) {
+      update('sampleNote',layers[0]||layers[1]?(errors.size?'Star data unavailable':'Loading stars…'):'Star layers off');
+      if (selected) update('origin',$('sampleNote').textContent);
+      return;
+    }
     palette.fill(0);
-    let prev=0,fresh=0;
+    let prev=0,fresh=0,total=0;
     const j=velocity?2:0;
     for (const g of groups) {
       const h=g.packet;
-      prev+=data.stats[h][j];fresh+=data.stats[h][j+1];
+      prev+=data.stats[h][j];fresh+=data.stats[h][j+1];total+=data.stats[h][1];
       if(g===selected) continue; // the front canvas draws the interactive selection
       const p=h*4;
       for(let k=0;k<3;k++)palette[p+k]=Math.round(g.rgb[k]*255);
@@ -290,12 +410,19 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
     if(canvas.width!==width || canvas.height!==height){canvas.width=width;canvas.height=height;}
     const extra=Math.min(1, (velocity?18:135)/F.scale);
     const depth = F.near.map(x=>adaptive ? x/(F.scale*.83) : 0);
-    paint({...F,center,depth},palette,layers,velocity,ratio,[1.75+extra*1.35,4.3+extra*3.2]);
+    paint(data,{...F,center,depth},palette,layers,velocity,ratio,[1.75+extra*1.35,4.3+extra*3.2]);
     if(selected) {
       const [a,b,c,d]=data.stats[selected.packet];
-      update('origin',count(a)+' previous · '+count(b)+' new');
+      const parts=[];
+      if (havePrevious) parts.push(count(velocity?c:a)+' previous');
+      if (haveNew) parts.push(count(velocity?d:b)+(high.checked?' high confidence':' new'));
+      update('origin',parts.join(' · '));
     }
-    update('nPrevious',count(prev));update('nNew',count(fresh));
+    if (havePrevious) update('nPrevious',count(prev));
+    if (haveNew) update('nNew',count(fresh));
+    update('sampleNote',velocity
+      ? (haveNew?count(fresh)+' of '+count(total)+' new with RVs':'Measured RVs only')
+      : (haveNew&&high.checked?'New · public v1.0':'Public · '+data.meta.date.slice(0,10)));
     box.title=(velocity?'Stars with measured RVs':'All candidates')+' in the filtered groups, including those outside the camera.';
   }
   return {start,draw,rows,setCounts,models:()=>layers[2],stars:()=>layers[0]||layers[1]};

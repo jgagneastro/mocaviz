@@ -1,4 +1,6 @@
 #candidatePoints {pointer-events:none}
+html[data-candidates] .northwest { display:block }
+html[data-candidates] #scaleAge { margin-top:8px }
 #candidateKey {
   width: 219px;
   padding: 11px 13px 10px;
@@ -23,7 +25,6 @@
 #new+i {width:10px;height:10px;border:1.5px solid #9be6de;box-shadow:0 0 5px #7cfce965}
 #models+i {width:15px;height:9px;border:1px solid #c4abff;background:#b492ff4a;transform:rotate(-29deg)}
 #sampleNote {display:block;margin-top:6px;line-height:1.4}
-#sampleNote.error {color:#ffa892}
 @media(max-width:730px),(max-height:500px) {
  #candidateKey {font-size:12px;width:175px;padding:6px 8px;margin-top:6px}
  #candidateKey label {gap:3px;min-height:25px}
@@ -31,4 +32,45 @@
  #candidateKey .sampleTitle {font-size:11px;padding-bottom:4px;margin-bottom:2px}
  #candidateKey .sampleTitle span,#sampleNote {font-size:10px}
  #sampleNote {margin-top:2px}
+}
+#candidateKey .quality {
+  display:flex; margin:0 0 4px 23px; gap:7px; font-size:12px;
+  min-height:24px; color:#94f3e4;
+}
+#candidateKey .quality:has(:disabled) { opacity:.5; cursor:default }
+#candidateKey .quality input { width:13px; height:13px }
+#coverage { font-size:12px; color:#bdd0df; line-height:1.42; margin-top:5px }
+#coverage summary { cursor:pointer; color:#9fdaef; font-size:11px }
+#coverage[open] { max-height:min(30vh,245px); overflow:auto; overscroll-behavior:contain }
+#coverage[open] summary { margin-bottom:5px }
+#coverage a { display:block; color:#95ecde; margin-top:4px }
+#candidateLoad {
+  position:absolute; z-index:5; top:49%; left:50%; transform:translate(-50%,-50%);
+  width:min(330px,86%); box-sizing:border-box; padding:15px 18px;
+  display:grid; grid-template-columns:1fr auto; align-items:center;
+  gap:10px; font-size:13px; color:#def3ff; pointer-events:none;
+}
+#candidateLoad.partial { top:auto; bottom:106px; transform:translateX(-50%) }
+#status:not([hidden]) ~ #candidateLoad {display:none}
+#starMessage {font-weight:550}
+#starPercent {color:#8feadb; font-variant-numeric:tabular-nums}
+#candidateLoad progress {
+  grid-column:1/-1; width:100%; height:5px; border:0; border-radius:5px;
+  overflow:hidden; accent-color:#73e2d3; background:#244052
+}
+#candidateLoad progress::-webkit-progress-bar {background:#244052}
+#candidateLoad progress::-webkit-progress-value {background:#73e2d3}
+#candidateLoad progress:indeterminate {
+  background:linear-gradient(100deg,#244052 20%,#73e2d3 50%,#244052 80%) 0 0/240% 100%;
+  animation:star-loading 1.6s linear infinite; appearance:none;
+}
+#candidateLoad progress:indeterminate::-webkit-progress-bar {background:transparent}
+#candidateLoad button {pointer-events:auto; color:#92f5e4; grid-area:1/2; padding:5px 10px}
+@keyframes star-loading { to {background-position:-240% 0} }
+@media(prefers-reduced-motion:reduce) {#candidateLoad progress:indeterminate {animation:none}}
+@media(max-width:730px),(max-height:500px) {
+  #candidateKey .quality {font-size:11px; min-height:22px; margin:0 0 2px 16px}
+  #candidateLoad {font-size:12px; top:58%; padding:10px 12px}
+  #coverage {font-size:11px}
+  #coverage summary {font-size:10px}
 }

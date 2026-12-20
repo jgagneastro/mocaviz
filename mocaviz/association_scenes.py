@@ -447,8 +447,9 @@ def public_candidates():
     doc = doc.replace("<html ", "<html data-candidates ", 1)
     doc = doc.replace("BANYAN Space Explorer", "BANYAN Candidate Explorer")
     doc = doc.replace(">Space Explorer</span>", ">Candidate Explorer</span>")
-    doc = doc.replace("app.js?arms=1", "app.js?candidates=1")
-    doc = doc.replace("</head>", '<meta name="robots" content="noindex"><link rel="stylesheet" href="/scene-assets/candidates.css"></head>')
+    doc = doc.replace("gaia-dr4-banyan-sigma-models", "gaia-dr4-banyan-sigma-candidates")
+    doc = doc.replace("app.js?arms=1", "app.js?candidates=2")
+    doc = doc.replace("</head>", '<meta name="robots" content="noindex"><link rel="stylesheet" href="/scene-assets/candidates.css?v=2"></head>')
     res.set_data(doc)
     res.headers["X-Robots-Tag"] = "noindex"
     res.headers["Cache-Control"] = "private, no-store"

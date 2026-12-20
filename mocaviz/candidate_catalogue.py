@@ -1,10 +1,12 @@
 """Public BSMDID 32 sample for the direct-link edition of the Space Explorer."""
 from __future__ import annotations
 
+import csv
 import datetime
 import fcntl
 import gzip
 import hashlib
+import io
 import json
 import math
 import os
@@ -14,6 +16,8 @@ import struct
 import tempfile
 import threading
 import time
+
+from urllib.request import urlopen
 
 import pymysql
 from flask import Response, abort, current_app, jsonify, send_file, request
@@ -128,6 +132,144 @@ def age(path):
         return math.inf
 
 
+# Only the validated v1.0 labels qualify. The contamination estimate alone
+# misses the trial, support and recovery requirements in that release.
+RELEASE = "https://zenodo.org/records/25452605/files/candidates.csv?download=1"
+RELEASE_SHA = "33a82f43d6c2d511ce69b82c42b3aedafdc7790082f63c5d35bd01cce4962656"
+RELEASE_SIZE = 65704735
+SAMPLES = ("high", "new", "previous", "previous-rv")
+
+
+def read_classes(source):
+    """Verify the public snapshot before saving a small, local selection index."""
+    with tempfile.TemporaryFile() as f:
+        digest = hashlib.sha256()
+        while True:
+            block = source.read(262144)
+            if not block:
+                break
+            digest.update(block)
+            f.write(block)
+            if f.tell() > RELEASE_SIZE:
+                raise ValueError("Unexpected candidate release size")
+        if digest.hexdigest() != RELEASE_SHA:
+            raise ValueError("Unexpected candidate release checksum")
+        f.seek(0)
+        keep = {}
+        with io.TextIOWrapper(f, encoding="utf-8", newline="") as text:
+            for row in csv.DictReader(text):
+                if row["class_id"] == "0":
+                    obs = row["observables"]
+                    if obs not in ("pm,plx", "pm,rv,plx") or not 0 <= float(row["expected_contamination_rate"]) < 20:
+                        raise ValueError("Invalid high-confidence label")
+                    # Require the same leading association and observable mask.
+                    keep[int(row["moca_oid"])] = (row["best_ya"], 7 if "rv" in obs else 5)
+        return keep
+
+
+def build_index(path):
+    # One fixed, anonymous download per cache, independent of any user request
+    # parameters. Never send an object, model or session identifier to Zenodo.
+    with urlopen(RELEASE, timeout=40) as source:
+        labels = read_classes(source)
+    if len(labels) != 19182:
+        raise ValueError("Incomplete candidate labels")
+    path.write_text(json.dumps(labels, separators=(",", ":")))
+
+
+def filtered(source, out, sample, labels=None):
+    raw_size = source.read(4)
+    header = source.read(struct.unpack("<I", raw_size)[0])
+    meta = json.loads(header)
+    if meta["version"] != 1 or meta["model"] != 32 or sample not in SAMPLES:
+        raise ValueError("Unexpected public catalogue")
+    meta.update(sample=sample)
+    header = json.dumps(meta, separators=(",", ":")).encode()
+    header += b" " * (-len(header) % 4)
+    out.write(struct.pack("<I", len(header)) + header)
+    if sample == "high":
+        keys = {name: i for i, name in enumerate(meta["hosts"])}
+        wanted = {int(oid): (keys.get(name), flags) for oid, (name, flags) in labels.items()}
+    while True:
+        block = source.read(8192 * STAR.size)
+        if not block:
+            return
+        if len(block) % STAR.size:
+            raise ValueError("Truncated candidate catalogue")
+        part = bytearray()
+        for j in range(0, len(block), STAR.size):
+            flags = block[j+6]
+            if sample == "high":
+                if not flags & 1:
+                    continue
+                oid, host = struct.unpack_from("<IH", block, j)
+                if wanted.get(oid) != (host, flags):
+                    continue
+            elif sample == "previous-rv":
+                if flags & 3 != 2:
+                    continue
+            elif bool(flags & 1) != (sample == "new"):
+                continue
+            part.extend(block[j:j+STAR.size])
+        out.write(part)
+
+
+def variant(path, snapshot, sample, index):
+    labels = json.loads(index.read_bytes()) if sample == "high" else None
+    with snapshot.open("rb") as raw:
+        stamp = os.fstat(raw.fileno()).st_mtime_ns
+        with gzip.GzipFile(fileobj=raw) as source, gzip.open(path, "wb", compresslevel=1) as out:
+            filtered(source, out, sample, labels)
+    # The full packet is replaced atomically. Never reuse a subset from a
+    # previous generation (including one replaced mid-build).
+    os.utime(path, ns=(stamp, stamp))
+
+
+def cache_directory(name):
+    directory = Path(tempfile.gettempdir()) / name
+    directory.mkdir(mode=0o700, exist_ok=True)
+    st = directory.lstat()
+    if st.st_uid != os.geteuid() or not stat.S_ISDIR(st.st_mode) or st.st_mode & 0o077:
+        abort(503)
+    return directory
+
+
+def cached_file(path, current, build, *args):
+    """Nonblocking cache fill shared by Passenger workers. Fail closed."""
+    if current():
+        return None
+    failed = path.with_suffix(".failed")
+    headers = {"Retry-After": "2", "Cache-Control": "no-store"}
+    if age(failed) < 60:
+        return jsonify(wait=True), 503, headers
+    lock = path.with_suffix(".lock").open("a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.close()
+    else:
+        if current():
+            lock.close()
+            return None
+        log = current_app.logger
+
+        def run():
+            tmp = path.with_suffix(".building")
+            try:
+                build(tmp, *args)
+                tmp.replace(path)
+                failed.unlink(missing_ok=True)
+            except Exception as exc:
+                log.error("Public candidate subset failed (%s)", type(exc).__name__)
+                tmp.unlink(missing_ok=True)
+                failed.touch()
+            finally:
+                lock.close()
+
+        threading.Thread(target=run, name="public-candidate-subset", daemon=True).start()
+    return jsonify(wait=True), 202, headers
+
+
 def points():
     # A long public query is shared across visitors. The first page can
     # display the model map and poll without holding a Passenger request open.
@@ -138,11 +280,12 @@ def points():
     if not names:
         abort(503)
     revision = host_revision(names)
-    directory = Path(tempfile.gettempdir()) / f"mocaviz-candidates-v2-{os.geteuid()}-{revision}"
-    directory.mkdir(mode=0o700, exist_ok=True)
-    st = directory.lstat()
-    if st.st_uid != os.geteuid() or not stat.S_ISDIR(st.st_mode) or st.st_mode & 0o077:
-        abort(503)
+    sample = request.args.get("sample")
+    if sample is not None and sample not in SAMPLES:
+        abort(400)
+    directory = cache_directory(f"mocaviz-candidates-v2-{os.geteuid()}-{revision}")
+    index = directory / ("labels-" + RELEASE_SHA + ".json")
+    pending = cached_file(index, index.is_file, build_index) if sample == "high" else None
     path = directory / "points.gz"
     failed = directory / "failed"
     if age(path) > HOUR and age(failed) > 120:
@@ -159,12 +302,29 @@ def points():
                 lock.close()
     if age(path) > 2 * HOUR:
         return jsonify(wait=True), (503 if age(failed) < 120 else 202), {"Retry-After": "6", "Cache-Control":"no-store"}
+    if pending:
+        return pending
+    if sample:
+        full = path
+        tag = RELEASE_SHA if sample == "high" else ""
+        path = directory / (sample + tag + ".gz")
+
+        def current():
+            return path.is_file() and path.stat().st_mtime_ns == full.stat().st_mtime_ns
+
+        pending = cached_file(path, current, variant, full, sample, index)
+        if pending:
+            return pending
     if request.accept_encodings["gzip"] > 0:
         res = send_file(path, mimetype="application/octet-stream", conditional=False, etag=False)
         res.headers["Content-Encoding"] = "gzip"
     else:
         with gzip.open(path, "rb") as data:
             res = Response(data.read(), mimetype="application/octet-stream")
+    # fetch() exposes inflated bytes, while Content-Length is compressed.
+    with path.open("rb") as f:
+        f.seek(-4, 2)
+        res.headers["X-Catalogue-Bytes"] = str(struct.unpack("<I", f.read(4))[0])
     res.headers.update({"Vary":"Accept-Encoding","Cache-Control":"private, no-store",
                         "X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex"})
     return res
