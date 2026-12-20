@@ -266,6 +266,11 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
 
   let state, active=[], desired=[], velocity=params.get('space')==='uvw', focus=params.has('group');
   const ready=new Map(), pending=new Map(), errors=new Map();
+  // Only an unfiltered overview can be drawn before the group attributes
+  // and host palette arrive. Never flash unfiltered points on a deep link.
+  const overviewKeys=['lang','models','new','previous','space','confidence'];
+  const preview=[...params.keys()].every(k=>overviewKeys.includes(k));
+  let uncolored=[];
   const gl=canvas.getContext('webgl2',{alpha:true,antialias:false});
   if (gl) {
     try {
@@ -277,7 +282,7 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
     }
   }
   function setCounts(g) {
-    if(!data) { g.total=g.nXYZ=g.nUVW=g.n=0;return; }
+    if(!state || !data) { g.total=g.nXYZ=g.nUVW=g.n=0;return; }
     const i=data.hosts.get(g.id);
     g.packet=i;
     const [a,b,c,d]=data.stats[i];
@@ -333,7 +338,7 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
       const current=ready.get(k) || (k==='previous' && velocity && ready.get('previous-rv'));
       if (current) packets.push(current);
     }
-    if (state && (packets.length!==active.length || packets.some((p,i)=>p!==active[i]))) {
+    if ((state || preview) && (packets.length!==active.length || packets.some((p,i)=>p!==active[i]))) {
       active=packets;
       data=active[0];
       if (active.length===2) {
@@ -348,7 +353,7 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
         words.set(a.u);words.set(b.u,a.u.length);
         data=indexRecords(a.meta,words);
       }
-      state.all.forEach(setCounts);
+      if (state) state.all.forEach(setCounts);
       if (data) {
         palette=new Uint8Array(Math.ceil(data.hosts.size/256)*1024);
         if (!paint) paint=software(canvas.getContext('2d'));
@@ -356,10 +361,24 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
       } else canvas.width=canvas.width;
     }
     if (state) changed();
+    else if (preview) {
+      uncolored=data?data.meta.hosts.map((_,packet)=>({packet,rgb:[.60,.89,.91]})):[];
+      const status=$('status');
+      if (status.textContent.startsWith('Loading public models') || status.classList.contains('coloring')) {
+        status.classList.toggle('coloring',!!data);
+        status.textContent=data?'Stars loaded · Loading group colors…':'Loading public models and stars…';
+      }
+      schedule();
+    }
     progress();
   }
   sync();
-  function start(scene) {state=scene;sync();}
+  function start(scene) {
+    $('status').classList.remove('coloring');
+    state=scene;uncolored=[];active=[];data=null;
+    sync();
+    if (!data) canvas.width=canvas.width;
+  }
   function rows(g) {
     const points=[],lines=[];
     if(!data) return {points,lines};
@@ -385,7 +404,8 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
       velocity=uvw;focus=!!selected;sync();
     }
     const update=(name,value)=>{if ($(name).textContent!==value) $(name).textContent=value;};
-    update('nModels',count(groups.length));
+    if (!state) groups=uncolored;
+    update('nModels',state?count(groups.length):'…');
     const haveNew=layers[1]&&active.some(p=>['high','new'].includes(p.meta.sample));
     const havePrevious=layers[0]&&active.some(p=>p.meta.sample.startsWith('previous'));
     if (!haveNew) update('nNew',layers[1]?'…':'—');

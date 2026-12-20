@@ -1307,7 +1307,7 @@ function preset() {
   return { center: [0, 0, 0], scale };
 }
 
-function prepareSpace() {
+function spaceControls() {
   const uvw = velocityView();
   map.dataset.space = space;
   $('spaceUVW').setAttribute('aria-pressed', String(uvw));
@@ -1323,6 +1323,11 @@ function prepareSpace() {
       (uvw ? 'UVW in km/s' : 'XYZ in parsecs') +
       '. Drag to orbit, scroll to zoom, Shift-drag to pan. Shift-click or tap to select and center a group. Search to zoom to it.',
   );
+}
+
+function prepareSpace() {
+  const uvw = velocityView();
+  spaceControls();
   state.all = state.rows.map((g) => inSpace(g, space));
   if (candidates) state.all.forEach(candidates.setCounts);
   colorize(state.age);
@@ -1434,7 +1439,7 @@ async function loadSet(key, initial = false) {
         if (id === requestID) status.hidden = true;
       }, 5000);
     }
-    if (initial || (!focus && !exploring)) {
+    if ((initial && !(candidates && exploring)) || (!focus && !exploring)) {
       Object.assign(camera, preset());
       if (!initial) {
         camera.yaw = home.yaw;
@@ -1459,6 +1464,7 @@ async function loadSet(key, initial = false) {
     schedule();
   } catch (err) {
     if (id !== requestID) return;
+    status.classList.remove('coloring');
     status.textContent = err.message;
     if (set) $('sets').value = set.key;
   }
@@ -1488,7 +1494,8 @@ function requestSky() {
 async function start() {
   if (!candidateEdition) requestSky();
   if (candidateEdition) {
-    publicLayer = await import('./candidates.js?v=2');
+    spaceControls();
+    publicLayer = await import('./candidates.js?v=3');
     candidates = publicLayer.candidateLayer({
       schedule, bookmark, params,
       changed() {
@@ -1501,6 +1508,7 @@ async function start() {
       },
     });
     options.stars = candidates.stars();
+    Object.assign(camera, preset());
     manifest = {sets:[{key:'32',name:'Gaia DR4',date:'2026-12-17',count:8001}],snapshot:new Date()};
     $('sets').append(new Option('BSMDID 32','32'));
     await loadSet('32',true);
