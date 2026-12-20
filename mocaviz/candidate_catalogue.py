@@ -280,12 +280,20 @@ def points():
     if not names:
         abort(503)
     revision = host_revision(names)
+    from . import candidate_census as census
     sample = request.args.get("sample")
-    if sample is not None and sample not in SAMPLES:
+    use_census = request.args.get("format") == "2"
+    if sample is not None and sample not in SAMPLES + (census.EXTRA_SAMPLES if use_census else ()):
         abort(400)
     directory = cache_directory(f"mocaviz-candidates-v2-{os.geteuid()}-{revision}")
-    index = directory / ("labels-" + RELEASE_SHA + ".json")
-    pending = cached_file(index, index.is_file, build_index) if sample == "high" else None
+    if use_census:
+        if not census.RELEASE or not sample:
+            abort(503)
+        index = directory / ("members-" + census.RELEASE["sha256"] + ".npz")
+        pending = cached_file(index, index.is_file, census.download, census.RELEASE)
+    else:
+        index = directory / ("labels-" + RELEASE_SHA + ".json")
+        pending = cached_file(index, index.is_file, build_index) if sample == "high" else None
     path = directory / "points.gz"
     failed = directory / "failed"
     if age(path) > HOUR and age(failed) > 120:
@@ -306,13 +314,16 @@ def points():
         return pending
     if sample:
         full = path
-        tag = RELEASE_SHA if sample == "high" else ""
+        tag = census.RELEASE["sha256"] if use_census else (RELEASE_SHA if sample == "high" else "")
         path = directory / (sample + tag + ".gz")
 
         def current():
             return path.is_file() and path.stat().st_mtime_ns == full.stat().st_mtime_ns
 
-        pending = cached_file(path, current, variant, full, sample, index)
+        if use_census:
+            pending = cached_file(path, current, census.packet, full, sample, index, census.RELEASE)
+        else:
+            pending = cached_file(path, current, variant, full, sample, index)
         if pending:
             return pending
     if request.accept_encodings["gzip"] > 0:

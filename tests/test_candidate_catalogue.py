@@ -69,7 +69,7 @@ class PublicCandidates(TestCase):
 
     def test_candidate_page_uses_new_assets_and_guide(self):
         html=Client(application, Response).get('/banyan-candidates?models=0&space=uvw').text
-        for marker in ['app.js?candidates=2','candidates.css?v=2','/en/gaia-dr4-banyan-sigma-candidates']:
+        for marker in ['app.js?candidates=3','candidates.css?v=3','/en/gaia-dr4-banyan-sigma-candidates']:
             self.assertIn(marker, html)
 
     def test_validated_class_not_just_contamination(self):

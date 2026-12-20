@@ -34,3 +34,49 @@ test('older snapshots omit held pilots from either population without shifting X
   }
   assert.deepEqual(decode(packet([heldA,heldB])),decode(packet([])));
 });
+
+import {projectCensus} from '../mocaviz/scenes/candidates.js';
+
+function censusPacket() {
+  const meta={version:2,model:32,hosts:['A','B'],census:'2026-12-20',record:'1',sample:'new'};
+  const head=new TextEncoder().encode(JSON.stringify(meta));
+  const size=(head.length+3)&~3;
+  const bytes=new ArrayBuffer(4+size+48*4);
+  new DataView(bytes).setUint32(0,size,true);
+  const words=new Uint32Array(bytes,4+size);
+  const text=new Uint8Array(bytes,4,size);
+  text.fill(32);text.set(head);
+  const stars=new Float32Array(bytes,4+size);
+  for(const [i,flags] of [7,4,3,1].entries()){
+    const j=i*12;
+    words[j]=i+1;
+    words[j+1]=(i%2)|(flags<<16)|((i%3)<<24);
+    stars.set([1,0,0, 0,.25,-.125, flags&2?-16:NaN, flags&4?400:NaN, 100,104],j+2);
+  }
+  return decode(bytes);
+}
+
+test('membership distance rescales only transverse velocity and positions',()=>{
+  const packet=censusPacket();
+  const best=projectCensus(packet,'all','best');
+  assert.deepEqual(Array.from(best.f.subarray(2,8)),[100,0,0,-16,25,-12.5]);
+  const draw=projectCensus(packet,'all','draw');
+  assert.deepEqual(Array.from(draw.f.subarray(2,8)),[104,0,0,-16,26,-13]);
+  assert.deepEqual(Array.from(draw.f.subarray(10,16)),[104,0,0,0,26,-13]);
+  const catalog=projectCensus(packet,'all','catalog');
+  assert.deepEqual(Array.from(catalog.f.subarray(2,8)),[400,0,0,-16,100,-50]);
+  assert.deepEqual(Array.from(catalog.f.subarray(18,24)),[100,0,0,-16,25,-12.5]);
+  assert.deepEqual(draw.stats,best.stats);
+  assert.deepEqual(draw.stats,catalog.stats);
+  assert.deepEqual(draw.stats,[[0,2,0,2,1],[1,1,0,0,1]]);
+  assert.deepEqual(projectCensus(packet,'all','draw').u,draw.u);
+});
+test('confidence classes partition both layers without changing radial draws',()=>{
+  const p=censusPacket();
+  for(const [k,ids] of Object.entries({high:[1,4],candidate:[2],review:[3],strong:[1,2,4],all:[1,2,3,4]})){
+    const sample=projectCensus(p,k,'draw');
+    assert.deepEqual([...sample.u.filter((_,i)=>i%8===0)],ids);
+    for(let j=0;j<sample.u.length;j+=8)assert.equal(sample.f[j+2],104);
+  }
+  assert.throws(()=>projectCensus(p,'unknown','draw'));
+});

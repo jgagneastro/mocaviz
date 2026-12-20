@@ -1495,7 +1495,7 @@ async function start() {
   if (!candidateEdition) requestSky();
   if (candidateEdition) {
     spaceControls();
-    publicLayer = await import('./candidates.js?v=3');
+    publicLayer = await import('./candidates.js?v=4');
     candidates = publicLayer.candidateLayer({
       schedule, bookmark, params,
       changed() {
