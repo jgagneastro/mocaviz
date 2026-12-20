@@ -80,3 +80,12 @@ test('confidence classes partition both layers without changing radial draws',()
   }
   assert.throws(()=>projectCensus(p,'unknown','draw'));
 });
+test('pending labels stay out of all three published classes',()=>{
+  const p=censusPacket();
+  p.raw[1]=(p.raw[1]&0xffffff)|(3<<24);
+  assert.throws(()=>decode(p.raw.buffer),/class/);
+  for(const [k,ids] of Object.entries({high:[4],candidate:[2],review:[3],pending:[1],all:[1,2,3,4]})){
+    const sample=projectCensus(p,k,'best');
+    assert.deepEqual([...sample.u.filter((_,i)=>i%8===0)],ids);
+  }
+});

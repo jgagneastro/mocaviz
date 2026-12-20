@@ -4,8 +4,11 @@ const $ = (id) => document.getElementById(id);
 const count = (n) => n.toLocaleString('en-US');
 const base = '/api/banyan-candidates/';
 const census=typeof document!=='undefined' && document.documentElement.hasAttribute('data-census');
-const names=['High-confidence candidates','Candidate members','Kinematic matches requiring additional evidence'];
+const live=census && document.documentElement.hasAttribute('data-live-members');
+const names=['High-confidence candidates','Candidate members','Kinematic matches requiring additional evidence','Class pending'];
 const choices={high:'High confidence only',candidate:'Candidate members',review:'Kinematic matches',strong:'High + candidate',all:'All three classes'};
+if(live)Object.assign(choices,{all:'All new candidates',pending:'Class pending'});
+const knownChoices=live?{all:'All · classes pending'}:choices;
 const distances={draw:'Membership draw',best:'Best distance · d_opt',catalog:'Catalog distances'};
 function controls(id,title,items) {
   return '<select id="'+id+'" aria-label="'+title+'">'+Object.entries(items).map(([v,label])=>'<option value="'+v+'">'+label+'</option>').join('')+'</select>';
@@ -20,7 +23,7 @@ export function projectCensus(packet,choice,distance) {
   const key=choice+'/'+distance;
   if(packet.view?.key===key)return packet.view.result;
   const f=new Float32Array(u.buffer,u.byteOffset,u.length);
-  const mask={high:1,candidate:2,review:4,strong:3,all:7}[choice];
+  const mask={high:1,candidate:2,review:4,strong:3,all:15,pending:8}[choice];
   if (!mask || !Object.hasOwn(distances,distance)) throw Error('Unknown display selection');
   const out=new Uint32Array(u.length/12*8),v=new Float32Array(out.buffer);
   let j=0;
@@ -44,7 +47,9 @@ export function projectCensus(packet,choice,distance) {
   return result;
 }
 
-export const guide = census ?
+export const guide = live ?
+  'Public set 32 objects with joint association probability ≥90%. Known stars were already in MOCAdb. New stars came from the Gaia DR4 search. New star classes use the published v1.0 selection and require the same leading association and available measurements. Known stars and unmatched additions await calibration. The public models and memberships are being updated. The map uses available public measurements and assumes membership for distance estimates.' :
+  census ?
   'The public set 32 census includes stars with a joint association probability ≥90%. Known stars were already in MOCAdb. New stars came from the Gaia DR4 search. Both samples use the same leading association versus FIELD calibration. High-confidence candidates and Candidate members require validated selections below 20% and 50% contamination, respectively. Kinematic matches requiring additional evidence include cases with insufficient simulation support. Every star belongs to just one class.' :
   'Both layers use the public set 32 maximum-observables classification with joint association probability ≥90%. The leading association sets each color. Previous means already in MOCAdb. New means added by the Gaia DR4 search, including its pilot. High confidence selects new stars with the validated v1.0 label, estimated contamination below 20%, and the same host and set of observables in the current public sample. It excludes unclassified additions. Previous stars can be shown independently. This threshold does not guarantee 90% purity.';
 export async function loadPublicModels(meta) {
@@ -90,7 +95,7 @@ export function decode(data) {
     const raw=new Uint32Array(data,offset);
     for(let i=0;i<raw.length;i+=12) {
       const code=raw[i+1];
-      if((code>>>24)>2 || ((code>>>16)&255)>7 || (code&65535)>=meta.hosts.length)
+      if((code>>>24)>(meta.pending?3:2) || ((code>>>16)&255)>7 || (code&65535)>=meta.hosts.length)
         throw Error('Invalid census class or host');
     }
     return {meta,raw,hosts:new Map(meta.hosts.map((id,i)=>[id,i]))};
@@ -240,7 +245,7 @@ const samples = {high:'high-confidence new stars',new:'new candidates',previous:
   'previous-high-rv':'high-confidence known stars with RVs'};
 
 async function download(sample, signal, report) {
-  const path=base+'points?sample='+sample+(census?'&format=2':'');
+  const path=base+'points?sample='+sample+(live?'&format=3':census?'&format=2':'');
   let res;
   for (;;) {
     res=await fetch(path,{cache:'no-store',signal});
@@ -267,7 +272,7 @@ async function download(sample, signal, report) {
   } else bytes=new Uint8Array(await res.arrayBuffer());
   report('Plotting '+samples[sample]+'…');
   const packet=decode(bytes.buffer);
-  if (packet.meta.sample!==sample || packet.meta.version!==(census?2:1)) throw Error('Unexpected candidate sample.');
+  if (!!packet.meta.pending!==!!live || packet.meta.sample!==sample || packet.meta.version!==(census?2:1)) throw Error('Unexpected candidate sample.');
   return packet;
 }
 
@@ -288,14 +293,14 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
     ${census?controls('newClass','Class of new candidates',choices):
       '<label class="quality"><input id="highConfidence" type="checkbox">High confidence only</label>'}
     <label><input id="previous" type="checkbox"><i></i>${census?'Known':'Previous'} <output id="nPrevious">—</output></label>
-    ${census?controls('knownClass','Class of known candidates',choices):''}
+    ${census?controls('knownClass','Class of known candidates',knownChoices):''}
     <label><input id="models" type="checkbox"><i></i>Models <output id="nModels">…</output></label>
     ${census?'<div class="radial"><span>Distance</span>'+controls('distanceMode','Displayed distance',distances)+'</div><small id="distanceNote"></small>':''}
     <small id="sampleNote"></small>
     <details id="coverage"><summary>Coverage &amp; selection</summary>
       ${census?'Known stars were already in MOCAdb. New stars came from the Gaia DR4 search. The more distant searches targeted specific groups and have uneven sky coverage.':'Many distant matches at Galactic longitudes 300°–360° still await catalog processing. The map is incomplete there.'}
       UVW shows velocities. Select a group to see lines for stars missing an RV.
-      ${census?'The same three classes apply to both layers. High confidence and Candidate members pass validated cuts below 20% and 50% contamination. Kinematic matches require additional evidence, including when simulations lack support. The draw assumes membership and illustrates plausible depth. Best distance shows the BANYAN estimate, which can flatten distant clusters.':'High confidence uses the validated v1.0 class for new stars only.'}
+      ${live?'The published v1.0 classes apply to New stars with the same leading group and RV and distance flags. High confidence and Candidate members pass validated cuts below 20% and 50% contamination. Kinematic matches need additional evidence. Other stars await calibration. Memberships are being updated. The draw illustrates plausible depth assuming membership.':census?'The same three classes apply to both layers. High confidence and Candidate members pass validated cuts below 20% and 50% contamination. Kinematic matches require additional evidence, including when simulations lack support. The draw assumes membership and illustrates plausible depth. Best distance shows the BANYAN estimate, which can flatten distant clusters.':'High confidence uses the validated v1.0 class for new stars only.'}
       <a href="https://mocadb.ca/${document.documentElement.lang}/gaia-dr4-banyan-sigma-candidates#candidate-classes" target="_blank" rel="noopener">Selection criteria ↗</a>
     </details>`;
   document.querySelector('.northwest').append(box);
@@ -312,8 +317,8 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
   const isHigh=()=>census?$('newClass').value==='high':high.checked;
   if (census) {
     $('timeHelp').previousElementSibling.textContent='The Membership draw is one reproducible sample per star from its leading group’s full mixture, conditional on the available measurements. Best distance uses the weighted component optima (d_opt). Catalog distances use the adopted distance where measured and d_opt otherwise. These display choices change XYZ and transverse velocity only. Measured RVs stay fixed. Missing RVs are lines on selection.';
-    for (const [id,key,def] of [['newClass','confidence','high'],['knownClass','knownConfidence','high'],['distanceMode','distance','draw']]) {
-      const el=$(id), values=id==='distanceMode'?distances:choices;
+    for (const [id,key,def] of [['newClass','confidence','high'],['knownClass','knownConfidence',live?'all':'high'],['distanceMode','starDistance','draw']]) {
+      const el=$(id), values=id==='distanceMode'?distances:id==='knownClass'?knownChoices:choices;
       el.value=Object.hasOwn(values,params.get(key))?params.get(key):def;
       el.onchange=()=>{bookmark(key,el.value===def?null:el.value);sync();};
     }
@@ -334,7 +339,7 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
   const ready=new Map(), pending=new Map(), errors=new Map();
   // Only an unfiltered overview can be drawn before the group attributes
   // and host palette arrive. Never flash unfiltered points on a deep link.
-  const overviewKeys=['lang','models','new','previous','space','confidence','knownConfidence','distance'];
+  const overviewKeys=['lang','models','new','previous','space','confidence','knownConfidence','starDistance'];
   const preview=[...params.keys()].every(k=>overviewKeys.includes(k));
   let uncolored=[];
   const gl=canvas.getContext('webgl2',{alpha:true,antialias:false});
@@ -387,7 +392,7 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
   }
   function sync() {
     if(census){
-      $('knownClass').disabled=!layers[0];
+      $('knownClass').disabled=live||!layers[0];
       $('newClass').disabled=!layers[1];
       $('distanceNote').textContent={draw:'One fixed draw per star, assuming membership.',best:'BANYAN estimate, assuming membership.',catalog:'Uses d_opt where distance is missing.'}[$('distanceMode').value];
     }else high.disabled=!layers[1];
@@ -395,7 +400,7 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
     if (layers[1]) desired.push(isHigh()&&!(census&&ready.has('new'))?'high':'new');
     if (layers[0]) {
       const onlyRV=velocity&&!focus&&!ready.has('previous');
-      const narrow=census && $('knownClass').value==='high' && !ready.has('previous')
+      const narrow=census && !live && $('knownClass').value==='high' && !ready.has('previous')
         && !(onlyRV&&ready.has('previous-rv'));
       const known=narrow?'previous-high':'previous';
       desired.push(onlyRV&&!ready.has(known)?known+'-rv':known);
@@ -522,6 +527,7 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
     if (haveNew) update('nNew',count(fresh));
     update('sampleNote',velocity
       ? (haveNew?count(fresh)+' of '+count(total)+' new with RVs':'Measured RVs only')
+      : live?(haveNew?'New classes · v1.0':'Public set 32')
       : census?'Public census · '+data.meta.census.slice(0,10)
       : (haveNew&&isHigh()?'New · public v1.0':'Public · '+data.meta.date.slice(0,10)));
     box.title=(velocity?'Stars with measured RVs':'All candidates')+' in the filtered groups, including those outside the camera.';

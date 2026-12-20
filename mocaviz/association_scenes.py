@@ -445,7 +445,7 @@ def public_candidates():
     res = page("banyan-space")
     doc = res.get_data(as_text=True)
     from . import candidate_census
-    marker = "data-candidates data-census" if candidate_census.RELEASE else "data-candidates"
+    marker = "data-candidates data-census" + ("" if candidate_census.RELEASE else " data-live-members")
     doc = doc.replace("<html ", f"<html {marker} ", 1)
     doc = doc.replace("BANYAN Space Explorer", "BANYAN Candidate Explorer")
     doc = doc.replace(">Space Explorer</span>", ">Candidate Explorer</span>")

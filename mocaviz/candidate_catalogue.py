@@ -286,6 +286,11 @@ def points():
     if sample is not None and sample not in SAMPLES + (census.EXTRA_SAMPLES if use_census else ()):
         abort(400)
     directory = cache_directory(f"mocaviz-candidates-v2-{os.geteuid()}-{revision}")
+    if request.args.get("format") == "3":
+        if sample not in SAMPLES or census.RELEASE:
+            abort(400)
+        from . import candidate_live
+        return candidate_live.points(directory,revision,sample)
     if use_census:
         if not census.RELEASE or not sample:
             abort(503)
@@ -326,6 +331,10 @@ def points():
             pending = cached_file(path, current, variant, full, sample, index)
         if pending:
             return pending
+    return deliver(path)
+
+
+def deliver(path):
     if request.accept_encodings["gzip"] > 0:
         res = send_file(path, mimetype="application/octet-stream", conditional=False, etag=False)
         res.headers["Content-Encoding"] = "gzip"
