@@ -230,10 +230,45 @@ class StudioTests(TestCase):
                 ref = membership_probability(
                     **obs, custom_models=subset.copy(), lnp_only=True
                 )
-                logp, _, _ = membership_probability(
+                logp, diagnostics, _ = membership_probability(
                     **obs, custom_models=subset.copy(), studio=True
                 )
                 np.testing.assert_allclose(logp, ref[0], rtol=1e-9, atol=1e-8)
+                details = membership_probability(**obs, custom_models=subset.copy())
+                order = list(dict.fromkeys(np.char.strip(subset["NAME"].astype(str))))
+                for j, host in enumerate(order):
+                    for k, field in enumerate(("LN_P", "D_OPT", "RV_OPT")):
+                        self.assertAlmostEqual(
+                            diagnostics[j, k], details[host][field].iloc[0], places=6
+                        )
+
+    def test_model_file_and_manual_velocity_guidance(self):
+        info = self.client.get("/api/banyan-sigma/model").json["model"]
+        self.assertEqual(info["hypothesis_count"], 7997)
+        self.assertEqual(info["component_count"], 12037)
+        page = self.client.get("/banyan-sigma").text
+        self.assertIn("10.5281/zenodo.25459045", page)
+        self.assertIn("Systemic RV".lower(), page.lower())
+        self.assertIn("Terzan 7", page)
+
+    def test_measured_rv_and_distance_do_not_replace_model_predictions(self):
+        # Synthetic example evaluated with the public 32.2 FITS and Python solver.
+        model = science._banyan_sigma_hypothesis_info()
+        logp, diagnostics, _ = membership_probability(
+            ra=220.621, dec=-47.388, pmra=-27.7, pmdec=-21.3,
+            epmra=0.5, epmdec=0.5, dist=126.0, edist=3.0,
+            rv=-4.1, erv=1.0, use_rv=True, studio=True,
+            custom_models=model["models"].copy(),
+        )
+        host = model["hypotheses"].index("ABDMG")
+        np.testing.assert_allclose(
+            diagnostics[host, 1:5],
+            [129.82116973, -0.47043841, 2.83622554, 0.86510160],
+            atol=1e-6, rtol=1e-7,
+        )
+        best = int(np.argmax(logp))
+        self.assertEqual(model["hypotheses"][best], "RATZSCO17")
+        self.assertAlmostEqual(np.exp(logp[best]), 0.91679712945, places=7)
 
     def test_planner_fallback_and_review_pages_keep_credentials_out_of_links(self):
         with science.app.test_request_context("/gnirs-planner"):

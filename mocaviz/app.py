@@ -626,7 +626,7 @@ BD_EVOLUTION_SPT_AXIS = [
 ]
 BANYAN_SIGMA_DEFAULT_TOP_N = int(os.environ.get("BANYAN_SIGMA_DEFAULT_TOP_N", "4"))
 BANYAN_SIGMA_MAX_TOP_N = int(os.environ.get("BANYAN_SIGMA_MAX_TOP_N", "50"))
-BANYAN_SIGMA_CACHE_SCHEMA = "banyan-sigma-web-v5"
+BANYAN_SIGMA_CACHE_SCHEMA = "banyan-sigma-web-v6-model-32.2"
 XYZUVW_C_VALUE = 8.0
 XYZUVW_MAX_OBJECTS = int(os.environ.get("XYZUVW_FAST_MAX_OBJECTS", "60000"))
 XYZUVW_MODEL_GRID_POINTS = int(os.environ.get("XYZUVW_FAST_MODEL_GRID_POINTS", "48"))
@@ -31509,6 +31509,9 @@ def _banyan_sigma_hypothesis_info() -> dict[str, Any]:
     from mocaviz.banyan_sigma_distance import apply_spatial_distance_bounds
 
     model_path = Path(banyan_core.__file__).resolve().parent / "data" / "banyan_sigma_parameters.fits"
+    # The web release tracks the public set even if a sibling installation is older.
+    if not os.environ.get("BANYAN_SIGMA_SRC"):
+        model_path = Path(__file__).resolve().parent / "vendor/banyan_sigma/data/banyan_sigma_parameters.fits"
     table = Table.read(model_path, format="fits")
     apply_spatial_distance_bounds(table)
     names = np.char.strip(np.asarray(table["NAME"]).astype(str))
@@ -31640,9 +31643,8 @@ def _run_banyan_sigma(payload: Mapping[str, Any]) -> dict[str, Any]:
     hypothesis_filter = _banyan_sigma_hypothesis_filter_meta(model_info, distance_filter)
 
     # The solver changes the model table in place, including when using unit priors.
-    models = model_info["models"] if distance_filter["applied"] else None
-    if models is not None:
-        call_kwargs["custom_models"] = models.copy()
+    models = model_info["models"]
+    call_kwargs["custom_models"] = models.copy()
     started = time.time()
     lnp = _banyan_sigma_lnp_only(call_kwargs)
     lnp_seconds = round(time.time() - started, 3)
@@ -31666,8 +31668,7 @@ def _run_banyan_sigma(payload: Mapping[str, Any]) -> dict[str, Any]:
         if name and name in hypotheses and name not in detail_hypotheses:
             detail_hypotheses.append(name)
 
-    if models is not None:
-        call_kwargs["custom_models"] = models.copy()
+    call_kwargs["custom_models"] = models.copy()
     detail_started = time.time()
     detail_output = _banyan_sigma_detail_output(call_kwargs, detail_hypotheses)
     detail_seconds = round(time.time() - detail_started, 3)
@@ -35679,7 +35680,7 @@ def banyan_sigma_run():
             options = payload.get("options") if isinstance(payload.get("options"), Mapping) else payload
             distance_mode = str(options.get("distance_mode") or "").strip().lower()
             _, distance_filter = _banyan_sigma_distance_filter(observables, options, distance_mode)
-            tested_count = 91 if distance_filter["applied"] else 7697
+            tested_count = 91 if distance_filter["applied"] else 7997
             result = {
                 "observables": observables,
                 "used_observables": ["RA", "DEC", "PMRA", "PMDEC", "PLX", "RV"],
@@ -35702,14 +35703,14 @@ def banyan_sigma_run():
                     "lnp_seconds": 0.0,
                     "detail_seconds": 0.0,
                     "query_seconds": 0.0,
-                    "hypothesis_count": 7697,
-                    "component_count": 11412,
+                    "hypothesis_count": 7997,
+                    "component_count": 12037,
                     "distance_filter": distance_filter,
                     "hypothesis_filter": {
                         "applied": distance_filter["applied"],
                         "tested_count": tested_count,
-                        "total_count": 7697,
-                        "excluded_count": 7697 - tested_count,
+                        "total_count": 7997,
+                        "excluded_count": 7997 - tested_count,
                     },
                     "mock": True,
                 },

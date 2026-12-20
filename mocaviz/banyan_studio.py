@@ -69,12 +69,22 @@ def evaluate(star, table, names, limits):
     weight = weight / np.bincount(g, weights=weight)[g]
     all_values = np.full((ng, len(solver_output_columns)), -np.inf)
     values = result[solver_output_columns].to_numpy()
-    np.logaddexp.at(
-        all_values,
-        g[include],
-        np.log(weight[include, None]) + np.where(np.isfinite(values), values, -np.inf),
-    )
+    # Mix likelihoods in log space and average physical diagnostics with
+    # posterior component probabilities, as in the public release.
+    labels = g[include]
+    joint = np.log(weight[include]) + values[:, 0]
+    joint = np.where(np.isfinite(joint), joint, -np.inf)
+    np.logaddexp.at(all_values[:, 0], labels, joint)
     logp = all_values[:, 0].copy()
+    good = np.isfinite(joint) & np.isfinite(logp[labels])
+    factors = np.exp(joint[good] - logp[labels[good]])
+    all_values[:, 1:] = 0
+    np.add.at(
+        all_values[:, 1:],
+        labels[good],
+        factors[:, None] * np.where(np.isfinite(values[good, 1:]), values[good, 1:], 0),
+    )
+    all_values[~np.isfinite(logp), 1:] = np.nan
     young = ~field
     if np.any(np.isfinite(logp[young])):
         idx = int(np.isfinite(value("RV")[0])) + 2 * int(np.isfinite(value("DIST")[0]))

@@ -186,7 +186,7 @@
             <strong id="bsig-field-prob">--</strong>
           </div>
           <div class="bsig-stat">
-            <span>Model hypotheses</span>
+            <span>Model 32.2 hypotheses</span>
             <strong id="bsig-model-count">--</strong>
           </div>
         </div>
@@ -214,6 +214,12 @@
 
         <section class="bsig-info-box" aria-label="BANYAN Σ information">
           <p>
+            This tool uses <a href="https://doi.org/10.5281/zenodo.25459045" target="_blank" rel="noopener">public model set 32, version 32.2</a>.
+            Supply systemic RVs in km/s. Combined MOCAdb RVs already include the stellar correction and the Gaia DR4 Curtis calibration where applicable.
+            <a href="https://mocadb.ca/en/gaia-dr4-banyan-sigma-models#distance-warnings" target="_blank" rel="noopener">Check distant clusters independently</a>.
+            The fitted distance of Terzan 7 is 57.5 kpc compared with an independent 24.28 ± 0.49 kpc.
+          </p>
+          <p>
             Please see <a href="https://ui.adsabs.harvard.edu/abs/2018ApJ...856...23G/abstract" target="_blank" rel="noopener">Gagn&eacute; et al. (2018)</a>
             for the details of the BANYAN Σ classifier and
             <a href="https://ui.adsabs.harvard.edu/abs/2026arXiv260215695G/abstract" target="_blank" rel="noopener">Gagn&eacute; et al. (2026)</a>
@@ -221,13 +227,13 @@
           </p>
           <p>
             The stored BANYAN Σ results in MOCAdb include an <code>Obs</code> column describing the observables used for the stored results of this star:
-            <code>pm</code> is the minimum set of observables, equatorial coordinates and proper motion; <code>rv</code> is the radial velocity; and <code>plx</code> is the parallax or photometric distance.
+            <code>pm</code> denotes sky coordinates and proper motion. <code>rv</code> is the radial velocity and <code>plx</code> is the parallax or photometric distance.
             The <code>YA(%)</code> result is the total membership probability for all possible young associations combined, in percent. Most of the time, this is concentrated in a single association, but for some ambiguous members it can be distributed across more than one.
             When this happens, <code>all_prob_yas</code> contains more than one <code>moca_aid</code> key with its relative share of the total association probability, in percent.
             For example, <code>all_prob_yas: BPMG(60); ABDMG(40)</code>, with <code>YA(%): 90%</code>, means the total association probability is divided 60/40 between BPMG and ABDMG; the absolute BPMG probability is 54%, and the ABDMG probability is 36%.
           </p>
           <p>
-            The priors of BANYAN Σ are adjusted such that a selection threshold of 90% in total association probability will recover 90% of the true members across associations when using input measurements with a precision similar to Gaia; see Section 6 of
+            At a 90% selection threshold, the simulated recovery targets are 50% for proper motion alone, 68% with RV, 82% with distance and 90% with both. See Section 6 of
             <a href="https://ui.adsabs.harvard.edu/abs/2018ApJ...856...23G/abstract" target="_blank" rel="noopener">Gagn&eacute; et al. 2018</a>.
             The contamination rate even at a 90% probability threshold varies widely between associations and is usually worse for the nearest associations or those with larger UVW models. When choosing a threshold other than 90%, the recovery rate also becomes association-dependent.
           </p>
