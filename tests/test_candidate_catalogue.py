@@ -81,6 +81,19 @@ class PublicCandidates(TestCase):
             with self.assertRaisesRegex(ValueError,'checksum'):
                 catalogue.read_classes(io.BytesIO(release+b'extra'))
 
+    def test_no_assumed_distance_in_release_flags(self):
+        from hashlib import sha256
+        header = b'moca_oid,best_ya,observables,class_id,expected_contamination_rate\n'
+        for obs, flags in [('pm', 1), ('pm,rv', 3), ('pm,plx', 5), ('pm,rv,plx', 7)]:
+            release = header + f'21,X,"{obs}",0,0.3\n'.encode()
+            with patch.object(catalogue, 'RELEASE_SHA', sha256(release).hexdigest()):
+                self.assertEqual(catalogue.read_classes(io.BytesIO(release)), {21: ('X', flags)})
+        for row in [b'21,X,plx,0,0.3\n', b'21,X,pm,0,20\n']:
+            release = header + row
+            with patch.object(catalogue, 'RELEASE_SHA', sha256(release).hexdigest()):
+                with self.assertRaisesRegex(ValueError, 'Invalid high-confidence label'):
+                    catalogue.read_classes(io.BytesIO(release))
+
     def test_only_eligible_current_rows_of_same_host_and_rv_mode(self):
         rows=[(21,'X',1,1,1),(22,'X',1,0,1),(23,'Y',1,0,1),(24,'X',0,1,1),
               (25,'Y',0,0,0),(26,'X',1,1,1),(27,'Y',1,0,1)]

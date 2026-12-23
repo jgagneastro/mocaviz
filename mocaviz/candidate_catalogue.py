@@ -134,9 +134,9 @@ def age(path):
 
 # Only the validated v1.0 labels qualify. The contamination estimate alone
 # misses the trial, support and recovery requirements in that release.
-RELEASE = "https://zenodo.org/records/25452605/files/candidates.csv?download=1"
-RELEASE_SHA = "33a82f43d6c2d511ce69b82c42b3aedafdc7790082f63c5d35bd01cce4962656"
-RELEASE_SIZE = 65704735
+RELEASE = "https://zenodo.org/records/25459046/files/candidates.csv?download=1"
+RELEASE_SHA = "c1793e6d067b503b5c61d02f56801f7b71c04db5ec762704d4e88dd9bd81f4d6"
+RELEASE_SIZE = 106786629
 SAMPLES = ("high", "new", "previous", "previous-rv")
 
 
@@ -160,10 +160,11 @@ def read_classes(source):
             for row in csv.DictReader(text):
                 if row["class_id"] == "0":
                     obs = row["observables"]
-                    if obs not in ("pm,plx", "pm,rv,plx") or not 0 <= float(row["expected_contamination_rate"]) < 20:
+                    if obs not in ("pm", "pm,rv", "pm,plx", "pm,rv,plx") or not 0 <= float(row["expected_contamination_rate"]) < 20:
                         raise ValueError("Invalid high-confidence label")
                     # Require the same leading association and observable mask.
-                    keep[int(row["moca_oid"])] = (row["best_ya"], 7 if "rv" in obs else 5)
+                    flags = 1 | (2 if "rv" in obs else 0) | (4 if "plx" in obs else 0)
+                    keep[int(row["moca_oid"])] = (row["best_ya"], flags)
         return keep
 
 

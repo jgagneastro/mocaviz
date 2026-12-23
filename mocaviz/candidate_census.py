@@ -16,7 +16,12 @@ import numpy as np
 
 # Populate only from the *published* and independently verified public release.
 # Fields: record (numeric version ID), sha256 (viewer.npz), model_sha256, rows.
-RELEASE = None
+RELEASE = {
+    "record": 25460277,
+    "model_sha256": "03f72676aa995703ec3f3e598a27b793ad3c8ad1c33e09883c1084d786121082",
+    "sha256": "50025eb53468170f68c1d0d0fe4278c3f7c9c2d30e4e15b98da596563c551b9c",
+    "rows": 1353155
+}
 EXTRA_SAMPLES = ("previous-high", "previous-high-rv")
 BASE = np.dtype(
     [("oid", "<u4"), ("host", "<u2"), ("flags", "u1"), ("reserved", "u1"), ("phase", "<f4", 6)]
