@@ -1,3 +1,4 @@
+import { prepareRelease } from './release.js?v=1';
 import { loadManifest, loadModels, loadMembers, snapshot } from './catalog.js';
 import { fitKey, flagNote, defaultKey, releaseGuide } from './triage.js';
 import { frame, renderer, scene, hit } from './density.js';
@@ -36,6 +37,8 @@ const params = new URLSearchParams(location.search),
   software = prefersCanvas(params);
 const paint = renderer($('density'), software);
 const camera = initialCamera(135);
+const french = prepareRelease(params, camera);
+const myr = french ? ' Ma' : ' Myr';
 const options = {
   staged: true,
   grid: true,
@@ -128,9 +131,10 @@ function announce(s) {
 function status() {
   const missing = stage && [...stage.active.values()].filter((e) => e.modelsError).length;
   const s = loading
-    ? 'Loading BANYAN Σ…'
+    ? french ? 'Chargement de BANYAN Σ…' : 'Loading BANYAN Σ…'
     : message ||
-      (waiting ? 'Integrating orbits…' : missing ? 'Some models could not be integrated' : '');
+      (waiting ? (french ? 'Calcul des orbites…' : 'Integrating orbits…') :
+       missing ? (french ? 'Certaines orbites n’ont pas pu être calculées' : 'Some models could not be integrated') : '');
   put('notice', s);
   $('notice').hidden = !s;
   $('empty').hidden = !!(loading || !stage || stage.active.size);
@@ -138,7 +142,8 @@ function status() {
 const rotation = GalacticXYZ.orbit(camera, { render: schedule, onRotationChange: rotateLabel });
 function rotateLabel(running) {
   const b = $('rotate'),
-    name = running ? 'Pause rotation' : 'Start rotation';
+    name = french ? (running ? 'Suspendre la rotation' : 'Démarrer la rotation') :
+      running ? 'Pause rotation' : 'Start rotation';
   b.querySelector('span').textContent = name;
   b.querySelector('use').setAttribute('href', running ? '#pauseIcon' : '#play');
   b.title = name + ' (R)';
@@ -224,10 +229,11 @@ function setPlayback(v, save = true) {
 }
 function dateLabel() {
   const positive = time > 0.00001;
-  put('date', (time < -0.00001 ? '−' : positive ? '+' : '') + Math.abs(time).toFixed(2) + ' Myr');
+  put('date', (time < -0.00001 ? '−' : positive ? '+' : '') + Math.abs(time).toFixed(2) + myr);
   put(
     'relative',
-    Math.abs(time) < 0.00001 ? 'Present day' : positive ? 'In the future' : 'In the past',
+    french ? (Math.abs(time) < 0.00001 ? 'Présent' : positive ? 'Dans le futur' : 'Dans le passé') :
+      Math.abs(time) < 0.00001 ? 'Present day' : positive ? 'In the future' : 'In the past',
   );
   scrub.value = String(time);
   scrub.setAttribute('aria-valuetext', $('date').textContent);
@@ -241,7 +247,7 @@ function setPast(value) {
   if (!Array.from($('past').options).some((o) => Number(o.value) === past))
     $('past').add(
       new Option(
-        (past > limitMyr ? '−' + fmt(past) + ' / +1,000' : '±' + fmt(past)) + ' Myr',
+        (past > limitMyr ? '−' + fmt(past) + ' / +1,000' : '±' + fmt(past)) + myr,
         String(past),
       ),
     );
@@ -270,7 +276,7 @@ function ticks() {
     if (t !== future && (map.clientWidth - pos < 36 || pos - prior < 38)) continue;
     const mark = el(
       'span',
-      t === 0 ? 'Now' : (t < 0 ? '−' : '+') + fmt(Math.abs(t)),
+      t === 0 ? (french ? 'Présent' : 'Now') : (t < 0 ? '−' : '+') + fmt(Math.abs(t)),
       t === 0 ? 'today' : '',
     );
     mark.style.left = percent(t);
@@ -282,7 +288,8 @@ function ticks() {
     const age = e.row?.age;
     if (!age || age > past) continue;
     const b = el('button');
-    b.title = e.id + ' · Birth ' + compact(age) + ' Myr ago';
+    b.title = french ? e.id + ' · Formation il y a ' + compact(age) + myr :
+      e.id + ' · Birth ' + compact(age) + ' Myr ago';
     b.setAttribute('aria-label', b.title);
     b.style.setProperty('--tint', e.color);
     b.style.left = percent(-age);
@@ -420,7 +427,7 @@ function card(e) {
     const facts = el('div', null, 'stats');
     e.metric = el('span');
     e.total = el('small');
-    const age = el('button', e.row.age ? compact(e.row.age) + ' Myr' : 'Age unknown', 'age');
+    const age = el('button', e.row.age ? compact(e.row.age) + myr : french ? 'Âge inconnu' : 'Age unknown', 'age');
     age.disabled = !e.row.age;
     age.title = 'Jump to the formation of ' + e.id;
     if (e.row.age) age.prepend(icon('rewind'));
@@ -558,7 +565,8 @@ function updateCards() {
         ? 'Computing orbit…'
         : e.phase.cloud === 1
           ? time === -e.row.age
-            ? 'Molecular cloud · formation'
+            ? (french ? 'Nuage moléculaire · formation' : 'Molecular cloud · formation')
+            : french ? 'Nuage moléculaire · ' + compact(-time - e.row.age) + ' Ma avant la formation'
             : 'Molecular cloud · ' + compact(-time - e.row.age) + ' Myr before birth'
           : e.phase.cloud > 0
             ? 'Stars forming · molecular gas'
@@ -649,7 +657,7 @@ function starField() {
     ctx.drawImage(GalacticXYZ.starLight(e.color), x - r, y - r, 2 * r, 2 * r);
   }
   ctx.restore();
-  put('inView', options.stars && entries.length ? fmt(projected.length) + ' stars in view' : '');
+  put('inView', options.stars && entries.length ? fmt(projected.length) + (french ? ' étoiles visibles' : ' stars in view') : '');
 }
 
 let labels = [];

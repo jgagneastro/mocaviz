@@ -244,13 +244,18 @@ const samples = {high:'high-confidence new stars',new:'new candidates',previous:
   'previous-rv':'known stars with RVs','previous-high':'high-confidence known stars',
   'previous-high-rv':'high-confidence known stars with RVs'};
 
-async function download(sample, signal, report) {
+const frenchSamples = {high:'nouvelles candidates de grande confiance',new:'nouvelles candidates',
+  previous:'étoiles déjà répertoriées','previous-rv':'étoiles déjà répertoriées avec VR',
+  'previous-high':'étoiles de grande confiance déjà répertoriées',
+  'previous-high-rv':'étoiles de grande confiance déjà répertoriées avec VR'};
+
+async function download(sample, signal, french, report) {
   const path=base+'points?sample='+sample+(live?'&format=3':census?'&format=2':'');
   let res;
   for (;;) {
     res=await fetch(path,{cache:'no-store',signal});
     if (res.status!==202) break;
-    report('Preparing '+samples[sample]+'…');
+    report(french?'Préparation des '+frenchSamples[sample]+'…':'Preparing '+samples[sample]+'…');
     const delay=Math.min(6,Math.max(1,Number(res.headers.get('Retry-After'))||2));
     await new Promise(resolve=>setTimeout(resolve,1000*delay));
   }
@@ -266,7 +271,7 @@ async function download(sample, signal, report) {
       if (chunk.done) break;
       bytes.set(chunk.value,done);
       done+=chunk.value.length;
-      report('Loading '+samples[sample],done/size);
+      report(french?'Chargement des '+frenchSamples[sample]:'Loading '+samples[sample],done/size);
     }
     if (done!==size) throw Error('Incomplete star download.');
   } else bytes=new Uint8Array(await res.arrayBuffer());
@@ -276,7 +281,7 @@ async function download(sample, signal, report) {
   return packet;
 }
 
-export function candidateLayer({schedule, changed, bookmark, params}) {
+export function candidateLayer({schedule, changed, bookmark, params, french=false}) {
   let canvas=document.createElement('canvas'),data,paint,palette;
   canvas.id='candidatePoints';
   canvas.setAttribute('aria-hidden','true');
@@ -307,6 +312,10 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
   const loader=document.createElement('div');
   loader.id='candidateLoad';loader.className='glass';loader.hidden=true;
   loader.innerHTML='<strong role="status" id="starMessage"></strong><span id="starPercent"></span><progress max="1" aria-label="Star download"></progress><button hidden type="button">Retry</button>';
+  if (french) {
+    loader.querySelector('progress').setAttribute('aria-label','Téléchargement des étoiles');
+    loader.querySelector('button').textContent='Réessayer';
+  }
   $('status').after(loader);
   const bar=loader.querySelector('progress'), retry=loader.querySelector('button');
   $('edition').textContent=guide+' Use Display → Adaptive depth to fade distant stars along the viewing axis. Totals include all filtered groups, even outside the view.';
@@ -376,15 +385,15 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
   }
   retry.onclick=()=>{errors.clear();sync();};
   function request(k) {
-    const job={controller:new AbortController(),message:'Loading '+samples[k]+'…'};
+    const job={controller:new AbortController(),message:french?'Chargement des '+frenchSamples[k]+'…':'Loading '+samples[k]+'…'};
     pending.set(k,job);
-    download(k,job.controller.signal,(message,fraction)=>{
+    download(k,job.controller.signal,french,(message,fraction)=>{
       if (pending.get(k)!==job) return;
       Object.assign(job,{message,fraction});progress();
     }).then(packet=>{
       if (pending.get(k)===job) ready.set(k,packet);
     }).catch(()=>{
-      if (pending.get(k)===job) errors.set(k,'Could not load '+samples[k]+'.');
+      if (pending.get(k)===job) errors.set(k,french?'Échec du chargement des '+frenchSamples[k]+'.':'Could not load '+samples[k]+'.');
     }).finally(()=>{
       if (pending.get(k)!==job)return;
       pending.delete(k);sync();
@@ -447,9 +456,11 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
     else if (preview) {
       uncolored=data?data.meta.hosts.map((_,packet)=>({packet,rgb:[.60,.89,.91]})):[];
       const status=$('status');
-      if (status.textContent.startsWith('Loading public models') || status.classList.contains('coloring')) {
+      if (status.textContent.startsWith(french?'Chargement des modèles':'Loading public models') || status.classList.contains('coloring')) {
         status.classList.toggle('coloring',!!data);
-        status.textContent=data?'Stars loaded · Loading group colors…':'Loading public models and stars…';
+        status.textContent=french
+          ? data?'Étoiles chargées · Attribution des couleurs…':'Chargement des modèles et des étoiles…'
+          : data?'Stars loaded · Loading group colors…':'Loading public models and stars…';
       }
       schedule();
     }
@@ -532,5 +543,17 @@ export function candidateLayer({schedule, changed, bookmark, params}) {
       : (haveNew&&isHigh()?'New · public v1.0':'Public · '+data.meta.date.slice(0,10)));
     box.title=(velocity?'Stars with measured RVs':'All candidates')+' in the filtered groups, including those outside the camera.';
   }
-  return {start,draw,rows,setCounts,models:()=>layers[2],stars:()=>layers[0]||layers[1]};
+  // Apply both filters together so a class change never projects the old
+  // known sample against the new selection or starts a redundant download.
+  function setConfidence(value) {
+    if (!census || !Object.hasOwn(choices,value)) return;
+    $('newClass').value=value;
+    bookmark('confidence',value);
+    if (!live) {
+      $('knownClass').value=value;
+      bookmark('knownConfidence',value);
+    }
+    sync();
+  }
+  return {start,draw,rows,setCounts,setConfidence,models:()=>layers[2],stars:()=>layers[0]||layers[1]};
 }

@@ -1,3 +1,4 @@
+import { isRelease, prepareRelease, connectRelease } from './release.js?v=1';
 import {
   initialCamera,
   projectFocus,
@@ -76,6 +77,7 @@ const home = initialCamera(5530);
 const embedded = params.get('embed') === '1';
 if (embedded && !velocityView()) Object.assign(home, {scale: 5500, yaw: Math.PI-.08, tilt: Math.PI/2 - .043});
 const camera = { ...home };
+const french = prepareRelease(params, camera);
 const options = {
   components: false,
   isolate: false,
@@ -194,11 +196,12 @@ const time = timeline({
 });
 function setRunning(running) {
   const el = $('rotate'),
-    s = running ? 'Pause' : 'Start';
+    s = running ? 'Pause' : french ? 'Démarrer' : 'Start';
+  const label = french ? (running ? 'Suspendre la rotation' : 'Démarrer la rotation') : s + ' rotation';
   el.querySelector('use').setAttribute('href', running ? '#pauseIcon' : '#playIcon');
   el.querySelector('span').textContent = s;
-  el.title = s + ' rotation (R)';
-  el.setAttribute('aria-label', s + ' rotation');
+  el.title = label + ' (R)';
+  el.setAttribute('aria-label', label);
   schedule();
 }
 rotation = GalacticXYZ.orbit(camera, { render: schedule, onRotationChange: setRunning });
@@ -461,7 +464,7 @@ function members(active, now) {
     else if (time.active() && g.n) {
       info = time.memberStatus(g) || fmt(g.n) + ' model orbits · ' + fmt(count) + ' on screen';
     } else if (g.error) info = g.error;
-    else if (g.pending) info = 'Loading members…';
+    else if (g.pending) info = french ? 'Chargement des membres…' : 'Loading members…';
     else if (velocityView() && g.nXYZ)
       info = fmt(g.n) + (g.n === 1 ? ' UVW point · ' : ' UVW points · ') + fmt(count) + ' in view';
     else if (!g.n) info = 'No member positions';
@@ -707,7 +710,8 @@ function draw(now) {
     fmt(result.visible) +
     ' / ' +
     fmt(displayed.length) +
-    (options.isolate ? ' selected in view' : filters.count ? ' matches in view' : ' groups in view');
+    (french ? ' groupes visibles' :
+      options.isolate ? ' selected in view' : filters.count ? ' matches in view' : ' groups in view');
   if ($('counts').textContent !== counts) $('counts').textContent = counts;
 
   // Start the introduction on the first visible map, after loading or a hidden PE tab.
@@ -1315,6 +1319,13 @@ function spaceControls() {
   $('panorama').closest('label').hidden = uvw;
   $('velocity').closest('label').hidden = uvw;
   $('rvSetting').hidden = $('rvFrames').hidden = true;
+  if (french) {
+    $('near').querySelector('span').textContent = uvw ? 'Faible vitesse' : 'Voisinage solaire';
+    $('near').title = uvw ? 'Explorer les vitesses proches de 0 km/s' : 'Explorer le voisinage solaire';
+    const axes = uvw ? 'UVW en km/s' : 'XYZ en parsecs';
+    view.setAttribute('aria-label', axes + '. Glisser pour pivoter, utiliser la molette pour zoomer et Maj + glisser pour déplacer la vue. Maj + clic ou appui pour centrer une association.');
+    return;
+  }
   $('near').querySelector('span').textContent = uvw ? 'Low speed' : 'Near Sun';
   $('near').title = uvw ? 'Explore velocities near 0 km/s' : 'Explore the solar neighborhood';
   view.setAttribute(
@@ -1402,7 +1413,9 @@ async function loadSet(key, initial = false) {
   let meta = manifest.sets.find((x) => x.key === key) || manifest.sets[0];
   const status = $('status');
   status.hidden = false;
-  status.textContent = candidates ? 'Loading public models and stars…' : 'Loading ' + fmt(meta.count) + ' groups…';
+  status.textContent = french
+    ? candidates ? 'Chargement des modèles et des étoiles…' : 'Chargement de ' + fmt(meta.count) + ' groupes…'
+    : candidates ? 'Loading public models and stars…' : 'Loading ' + fmt(meta.count) + ' groups…';
   try {
     const rows = await (candidates ? publicLayer.loadPublicModels(meta) : loadModels(meta));
     if (id !== requestID) return;
@@ -1459,7 +1472,8 @@ async function loadSet(key, initial = false) {
         if (id === requestID) status.hidden = true;
       }, 2450);
     }
-    if (embedded) rotation.setAuto(false);
+    if (embedded && !isRelease(params)) rotation.setAuto(false);
+    if (initial && isRelease(params)) connectRelease(window, switchSpace, candidates?.setConfidence);
     rotation.enable(visible && !!state.groups.length);
     schedule();
   } catch (err) {
@@ -1495,9 +1509,9 @@ async function start() {
   if (!candidateEdition) requestSky();
   if (candidateEdition) {
     spaceControls();
-    publicLayer = await import('./candidates.js?v=4');
+    publicLayer = await import('./candidates.js?v=4&release=1');
     candidates = publicLayer.candidateLayer({
-      schedule, bookmark, params,
+      schedule, bookmark, params, french,
       changed() {
         cache.clear();
         revealed.clear();
