@@ -5,7 +5,8 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 export function orbit(camera,{render,active=()=>true,autoRotate=true,speed=.065,onRotationChange=()=>{}}={}){
   camera.autoRotate??=autoRotate;
   camera.spinRate??=speed;
-  const rotating=()=>camera.spinRate!==0&&(camera.autoRotate||camera.coasting===true);
+  const sustained=()=>camera.spinRate!==0&&(camera.autoRotate||camera.coasting===true);
+  const rotating=()=>sustained()||!!vy||!!vp;
   let enabled=false,id=0,prev=0,held=null,vy=0,vp=0;
   const stop=()=>{if(id)cancelAnimationFrame(id);id=0;prev=0;};
   const kick=()=>{if(enabled&&!id&&!held&&(rotating()||vy||vp))id=requestAnimationFrame(tick);};
@@ -21,47 +22,58 @@ export function orbit(camera,{render,active=()=>true,autoRotate=true,speed=.065,
       // Only the excess flick speed and the vertical component decay.
       // Integrate analytically for the same motion at different frame rates.
       const tau=.54,decay=Math.exp(-dt/tau),delta=tau*(1-decay);
-      camera.yaw=(camera.yaw+(rotating()?camera.spinRate*dt:0)+vy*delta)%(2*Math.PI);
+      camera.yaw=(camera.yaw+(sustained()?camera.spinRate*dt:0)+vy*delta)%(2*Math.PI);
       const next=camera.tilt+vp*delta;
       camera.tilt=tilt(next);
       vy*=decay;vp=next===camera.tilt?vp*decay:0;
       if(Math.abs(vy)<.001)vy=0;
       if(Math.abs(vp)<.001)vp=0;
+      if(!rotating())onRotationChange(false);
       render(!!(vy||vp));
     }
     kick();
   }
+  // Track the last intentional stroke on each axis in CSS pixels. A small
+  // lift wobble cannot change direction or refresh the time of a stopped drag.
+  function newAxis(p,t){return {p,t,v:0};}
+  function sample(axis,p,t){
+    const delta=p-axis.p,elapsed=Math.max(0,t-axis.t);
+    const reverse=delta*axis.v<0;
+    if(Math.abs(delta)<(reverse||elapsed>110&&axis.v?3:1.8))return;
+    const dt=Math.max(.008,elapsed/1000);
+    const v=clamp(delta*0.006/dt,-3.7,3.7);
+    const mix=reverse||!axis.v||elapsed>90?1:1-Math.exp(-dt/.032);
+    axis.v+=mix*(v-axis.v);
+    axis.p=p;axis.t=t;
+  }
+  function finish(axis,t){
+    const v=axis.v*clamp((110-(t-axis.t))/55,0,1);
+    return Math.abs(v)<=.015?0:v;
+  }
   function grab(e){
-    stop();vy=vp=0;
-    held={x:e.clientX,y:e.clientY,time:e.timeStamp,first:true};
+    const moving=rotating();stop();vy=vp=0;
+    if(moving&&!rotating())onRotationChange(false);
+    held={x:e.clientX,y:e.clientY,h:newAxis(e.clientX,e.timeStamp),v:newAxis(camera.tilt/0.006,e.timeStamp)};
   }
   function drag(e){
     if(!held)return;
-    const dt=Math.max(.008,(e.timeStamp-held.time)/1000);
-    // Our camera yaw is the azimuth of the eye, opposite to scene yaw.
-    const dx=(held.x-e.clientX)*.006,dy=(e.clientY-held.y)*.006;
-    if(!dx&&!dy)return; // Measure stillness from the last actual movement.
-    const w=held.first?1:1-Math.exp(-dt/.04);
+    const dx=(e.clientX-held.x)*-0.006,dy=(e.clientY-held.y)*0.006;
+    if(!dx&&!dy)return;
     camera.yaw+=dx;
-    const old=camera.tilt;
-    camera.tilt=tilt(old+dy);
-    vy+=(clamp(dx/dt,-3.7,3.7)-vy)*w;
-    vp+=(clamp((camera.tilt-old)/dt,-2.5,2.5)-vp)*w;
-    held={x:e.clientX,y:e.clientY,time:e.timeStamp};
+    camera.tilt=tilt(camera.tilt+dy);
+    held.x=e.clientX;held.y=e.clientY;
+    sample(held.h,held.x,e.timeStamp);
+    sample(held.v,camera.tilt/0.006,e.timeStamp);
   }
   function release(e){
     if(!held)return;
     const before=rotating();
     if(!e){
-      // Only cancellation preserves the previous spin.
+      // Only a cancelled gesture preserves the prior spin.
       vy=vp=0;
     }else{
-      // A click carries the zero velocity set by grab, just like a stationary drag.
-      // Allow time for a normal pointerup, then taper to exactly zero.
-      const tail=clamp((110-(e.timeStamp-held.time))/55,0,1);
-      vy*=tail;vp*=tail;
-      if(Math.abs(vy)<=.015)vy=0;
-      if(Math.abs(vp)<=.015)vp=0;
+      vy=-finish(held.h,e.timeStamp)||0;
+      vp=clamp(finish(held.v,e.timeStamp),-2.5,2.5);
       camera.spinRate=clamp(vy,-.32,.32);
       camera.coasting=!camera.autoRotate&&camera.spinRate!==0;
       vy-=camera.spinRate;
@@ -126,7 +138,8 @@ export function mountOrbit(scene,state,{draw,schedule,viewButtons,pan,zoom,pick}
       dragPan=e.button!==0||e.shiftKey;
       motion.grab(e);
     }else{
-      moved=multi=true;pinch=pair()[2];
+      // A second finger ends any one-finger flick before the pinch starts.
+      motion.grab(e);moved=multi=true;pinch=pair()[2];
     }
   });
   scene.addEventListener('pointermove',e=>{
@@ -149,7 +162,7 @@ export function mountOrbit(scene,state,{draw,schedule,viewButtons,pan,zoom,pick}
   scene.addEventListener('pointerup',e=>{
     const a=pointers.get(e.pointerId);
     if(!pointers.delete(e.pointerId)||pointers.size)return;
-    motion.release(multi||dragPan?undefined:e);
+    motion.release(e);
     if(!moved&&!dragPan&&!a.anchor)pick(e);
     schedule();
   });

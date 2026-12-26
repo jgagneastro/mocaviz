@@ -592,22 +592,22 @@ let lastSky;
 function drawSky() {
   const showSky = !velocityView() && options.panorama;
   if (showSky && candidateEdition && candidates) requestSky();
-  poles?.(camera.yaw, camera.tilt, h, showSky);
+  poles?.(camera.yaw, camera.tilt, h, showSky && skySphere?.backend!=='model' && !(globalThis.XYZMilkyWay?.available && skySphere?.backend!=='canvas'));
   if (!showSky || !skySphere) {
     if (lastSky) panorama.clearRect(0, 0, w, h);
     lastSky = null;
     return;
   }
-  // Solar translation, model motion and zoom do not change a sky ray.
+  // Unlike the photo, the model follows both the camera target and scale.
   const sample =
     skySphere.backend === 'canvas' && (rotation.rotating || drag) ? Math.min(1, 700 / w) : 1;
-  const key = [w, h, ratio, sample, camera.yaw, camera.tilt].join('/');
+  const key = [w, h, ratio, sample, camera.yaw, camera.tilt, camera.scale, camera.center, skySphere.backend, globalThis.XYZMilkyWay?.available].join('/');
   if (lastSky === key) return;
   lastSky = key;
   panorama.clearRect(0, 0, w, h);
   panorama.save();
   panorama.scale(1 / sample, 1 / sample);
-  skySphere(panorama, w * sample, h * sample, camera.yaw, camera.tilt);
+  skySphere(panorama, w * sample, h * sample, camera.yaw, camera.tilt, camera);
   panorama.restore();
 }
 
@@ -1496,7 +1496,7 @@ function requestSky() {
   image
     .decode()
     .then(() => {
-      skySphere = GalacticXYZ.skySphere(image, { software });
+      skySphere = GalacticXYZ.skySphere(image, { software, redraw: schedule });
       poles = polarSky(image, $('poles'), schedule);
       schedule();
     })

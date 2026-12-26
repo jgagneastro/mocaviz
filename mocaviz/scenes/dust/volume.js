@@ -1,6 +1,8 @@
+import {setupGalaxy} from './milkyway.js?v=mw261226a';
+import {cpuGalaxy} from './fallback.js?v=mw261226a';
 import {skySample,skyShader} from './sky.js?v=12';
 export {skySample,skyWeight} from './sky.js?v=12';
-import {clamp,pitchPc} from './geo.js?v=11';
+import {clamp,pitchPc} from './geo.js?v=mw261226a';
 import {bayScale,bayWarp,joinPc,extended} from './extent.js?v=9';
 // Knots are differential A0 in mag/kpc and display RGB. Colours encode
 // extinction and are not the physical colours of the emitting material.
@@ -23,7 +25,10 @@ void main() {
 const fragment=`#version 300 es
 precision highp float;
 precision highp sampler3D;
-out vec4 outColor;
+layout(location=0) out vec4 outColor;
+layout(location=1) out vec4 nearT;
+layout(location=2) out vec4 farT;
+uniform bool absorb;
 uniform sampler2D panorama;
 uniform sampler3D field,localField;
 uniform bool combined;
@@ -43,21 +48,23 @@ void main(){
  vec3 skyDir=normalize(forward+offset/focal);
  vec3 dir=mix(skyDir,forward,ortho);
  vec3 pos=eye+ortho*offset/scale;
- ${skyShader}
+ nearT=vec4(1.);farT=vec4(1.);
  float b=dot(pos,dir);
- float disc=b*b-dot(pos,pos)+radius*radius;
+ vec3 closest=pos-b*dir;
+ float disc=radius*radius-dot(closest,closest);
  vec3 light=vec3(0.);
  float trans=1.;
  if(disc>0.&&gain>0.){
    float h=sqrt(disc);
    float jitter=hash(gl_FragCoord.xy);
-   float t=max(0.,-b-h)+(bayestar?0.:stepSize*jitter),endT=h-b;
+   float t=max(0.,-b-h),endT=h-b;
+   float startT=t,invT=1./max(.001,endT-t);
    for(int i=0;i<1010;i++){
      if(t>endT||trans<.005)break;
      // Bound the physical step by local voxel size on the warped grid.
-     float ds=warp>0.?min(endT-t,stepSize*radius/1000.):bayestar?min(endT-t,stepSize*(1.+length(pos+t*dir)/210.)):stepSize;
+     float ds=warp>0.?min(endT-t,stepSize*radius/1000.):bayestar?min(endT-t,stepSize*(1.+length(pos+t*dir)/210.)):min(endT-t,stepSize);
      if(ds<.001)break;
-     vec3 p=pos+(bayestar?t+jitter*ds:t)*dir;
+     vec3 p=pos+(t+jitter*ds)*dir;
      float physical=ds;
      if(warp>0.){
        float r=max(length(p),.001),q=r*warp;
@@ -75,25 +82,29 @@ void main(){
        vec3 color=${rgb(amber[0][1])};
        if(useRose){${palette(rose)}}else{${palette(amber)}}
        float v=d-cut;
-       if(useRose)v/=1.+.055*v;
+       if(!absorb&&useRose)v/=1.+.055*v;
        float a=1.-exp(-gain*physical*v);
-       light+=color*(trans*a);
+       float lost=trans*a;
+       float fraction=(t+ds*.5-startT)*invT;
+       nearT-=lost*step(vec4(fraction),vec4(.125,.25,.375,.5));
+       farT-=lost*step(vec4(fraction),vec4(.625,.75,.875,1.));
+       light+=color*lost;
        trans*=1.-a;
      }
      t+=ds;
    }
  }
- vec3 result=base*(.13+.87*trans)+light*1.18;
+ vec3 result=light*1.18;
  outColor=vec4(result,1.);
 }`;
-const gain=s=>(s.palette==='rose'?.00195:.00165)*(s.opacity/.68)**1.85;
+const gain=s=>s.absorb?(.4*Math.LN10/1000)*(s.opacity/.68)**1.85:(s.palette==='rose'?.00195:.00165)*(s.opacity/.68)**1.85;
 function shader(gl,type,text) {
   const sh=gl.createShader(type);
   gl.shaderSource(sh,text);gl.compileShader(sh);
   if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(sh));
   return sh;
 }
-function hardware(gl,canvas,vox,n,image,inner) {
+function hardware(gl,canvas,vox,n,image,inner,model) {
   const program=gl.createProgram();
   gl.attachShader(program,shader(gl,gl.VERTEX_SHADER,vertex));
   gl.attachShader(program,shader(gl,gl.FRAGMENT_SHADER,fragment));
@@ -134,14 +145,19 @@ function hardware(gl,canvas,vox,n,image,inner) {
   gl.generateMipmap(flat);
   gl.uniform1i(U('panorama'),1);
   if(gl.getError()!==gl.NO_ERROR)throw new Error('Texture allocation failed');
+  const galaxy=setupGalaxy(gl,vertex,shader,skyShader,model);
   const draw=(f,state,active,rotating=false)=>{
+    gl.useProgram(program);
     // A slow orbit has room for finer sampling than a drag or pinch.
-    const pixels=rotating?760000:active?375000:2450000;
-    const ratio=Math.min(devicePixelRatio||1,rotating?1:active?.8:1.75,
+    const large=state.sky==='model'&&state.radius*f.scale<.29*f.h;
+    const pixels=rotating?(large?1800000:1000000):active?(large?820000:415000):3000000;
+    const ratio=Math.min(devicePixelRatio||1,rotating?1.35:active?1:1.8,
                    Math.sqrt(pixels/(f.w*f.h)));
     const w=Math.round(f.w*ratio),h=Math.round(f.h*ratio);
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+    galaxy.begin(w,h);
     gl.viewport(0,0,w,h);
+    gl.uniform1i(U('absorb'),+state.absorb);
     gl.uniform2f(U('resolution'),w,h);
     gl.uniform2f(U('viewport'),f.w,f.h);
     gl.uniform1i(U('useRose'),+(state.palette==='rose'));
@@ -151,9 +167,10 @@ function hardware(gl,canvas,vox,n,image,inner) {
     gl.uniform3f(U('fieldScale'),1/(pitch*width),1/(pitch*width),1/(pitch*depth));
     gl.uniform2f(U('center'),f.cx,f.cy);
     for(const [k,v] of Object.entries({eye:f.eye,side:f.right,up:f.up,forward:f.dir}))gl.uniform3fv(U(k),v);
-    for(const [k,v] of Object.entries({warp:f.warp,focal:f.f,scale:f.scale,ortho:+f.ortho,showSky:+state.sky,
+    for(const [k,v] of Object.entries({warp:f.warp,focal:f.f,scale:f.scale,ortho:+f.ortho,showSky:+(state.sky==="photo"),
        radius:state.radius,innerPc:state.innerPc,maxZ:state.maxZ,cut:state.cut,gain:gain(state),stepSize:extended(state.map)?(rotating?5:active?8:3):(rotating?6:active?10:3)}))gl.uniform1f(U(k),v);
     gl.drawArrays(gl.TRIANGLES,0,3);
+    galaxy.finish(f,state,active,rotating);
   };
   draw.refine=(data,size,inside)=>{
     gl.activeTexture(gl.TEXTURE0);
@@ -169,7 +186,7 @@ function hardware(gl,canvas,vox,n,image,inner) {
 }
 // Same rays and transfer function on devices without WebGL 2. Use a coarser
 // buffer during interaction, then refine on release.
-function software(canvas,vox,n,image,inner) {
+function software(canvas,vox,n,image,inner,model) {
   const tmp=document.createElement('canvas');
   tmp.width=image.naturalWidth;tmp.height=image.naturalHeight;
   const sc=tmp.getContext('2d',{willReadFrequently:true});
@@ -190,6 +207,7 @@ function software(canvas,vox,n,image,inner) {
   };
   const tables={rose:table(rose),amber:table(amber)};
   const sky=new Float32Array(3);
+  const background=cpuGalaxy(model);
   const draw=(f,state,active)=>{
     const ratio=Math.min(1,Math.sqrt((active?43000:600000)/(f.w*f.h)));
     const w=canvas.width=Math.round(f.w*ratio),h=canvas.height=Math.round(f.h*ratio);
@@ -201,7 +219,7 @@ function software(canvas,vox,n,image,inner) {
     const rgb=tables[state.palette];
     for(let i=0;i<256;i++){
       const v=Math.max(0,dist[i]-state.cut);
-      rgb[i*4+3]=1-Math.exp(-alpha*v/(state.palette==='rose'?1+.055*v:1));
+      rgb[i*4+3]=1-Math.exp(-alpha*v/(!state.absorb&&state.palette==='rose'?1+.055*v:1));
     }
     for(let y=0;y<h;y++){
       const v=f.cy-(y+.5)*f.h/h;
@@ -211,7 +229,7 @@ function software(canvas,vox,n,image,inner) {
         const inv=1/Math.sqrt(f.f*f.f+u*u+v*v);
         let dx=(f.dir[0]*f.f+ox)*inv,dy=(f.dir[1]*f.f+oy)*inv,dz=(f.dir[2]*f.f+oz)*inv;
         let red=3,green=6,blue=13;
-        if(state.sky){
+        if(state.sky==="photo"){
           skySample(pixels,sw,sh,dx,dy,dz,sky);
           red=sky[0];green=sky[1];blue=sky[2];
         }
@@ -246,20 +264,26 @@ function software(canvas,vox,n,image,inner) {
             R+=m*rgb[c];G+=m*rgb[c+1];B+=m*rgb[c+2];T-=m;
           }
         }
-        const idx=4*(y*w+x),faint=.13+.87*T;
+        if(state.sky==='model'){
+          background(sky,px,py,pz,dx,dy,dz,f,state,active);
+          red=sky[0];green=sky[1];blue=sky[2];
+        }
+        if(state.absorb){R=G=B=0;red*=T**.83;green*=T;blue*=T**1.22;}
+        const idx=4*(y*w+x),faint=state.absorb?1:.13+.87*T;
         data[idx]=red*faint+R;data[idx+1]=green*faint+G;data[idx+2]=blue*faint+B;data[idx+3]=255;
       }
     }
     ctx.putImageData(buf,0,0);
+    if(state.sky==='model')background.points(ctx,f,state,active,w,h);
   };
   draw.refine=(data,size,inside)=>{vox=data;n=size;inner=inside;};
   return draw;
 }
-export function renderer(canvas,vox,n,image,inner) {
+export function renderer(canvas,vox,n,image,inner,model) {
   try{
-    const gl=canvas.getContext('webgl2',{alpha:false,depth:false,antialias:false,preserveDrawingBuffer:true});
+    const gl=location.search.includes('software=1')?null:canvas.getContext('webgl2',{alpha:false,depth:false,antialias:false,preserveDrawingBuffer:true});
     if(gl) {
-      const draw=hardware(gl,canvas,vox,n,image,inner);
+      const draw=hardware(gl,canvas,vox,n,image,inner,model);
       canvas.dataset.engine='webgl2';
       canvas.addEventListener('webglcontextrestored',()=>location.reload());
       return draw;
@@ -270,5 +294,5 @@ export function renderer(canvas,vox,n,image,inner) {
     canvas.replaceWith(replacement);canvas=replacement;
   }
   canvas.dataset.engine='cpu';
-  return software(canvas,vox,n,image,inner);
+  return software(canvas,vox,n,image,inner,model);
 }

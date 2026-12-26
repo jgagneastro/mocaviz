@@ -76,7 +76,7 @@ export function compare(host,result){
   if(kind.length===3){
    box.innerHTML='<canvas></canvas>'
    const layers=contours(parts)
-   panel=mountGalacticStars($('canvas'),[],{panorama:null,originLabel:space==='xyz'?t('Sun','Soleil'):'0',
+   panel=mountGalacticStars($('canvas'),[],{panorama:space==='xyz'?'/static/images/eso0932a.jpg':null,originLabel:space==='xyz'?t('Sun','Soleil'):'0',
     center:cam.center,scale:span*1.17,fitExtent:span*1.17,orbit:motion,canZoom:()=>zoom,
     axisNames:space.toUpperCase(),unit,paintModel(ctx,project){
       ctx.save();ctx.strokeStyle='#74e8d3'

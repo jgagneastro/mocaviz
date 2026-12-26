@@ -170,7 +170,7 @@ panorama.src = '/published-dust/sky.jpg';
 panorama
   .decode()
   .then(() => {
-    skyPainter = GalacticXYZ.skySphere(panorama, { software });
+    skyPainter = GalacticXYZ.skySphere(panorama, { software, redraw: schedule });
     poles = polarSky(panorama, $('poles'), schedule);
     schedule();
   })
@@ -603,7 +603,7 @@ const drawClouds = cloudLayer();
 
 function drawSky(w, h, ratio) {
   const visible = space === 'xyz' && options.panorama;
-  poles?.(camera.yaw, camera.tilt, h, visible);
+  poles?.(camera.yaw, camera.tilt, h, visible && skyPainter?.backend!=='model' && !(globalThis.XYZMilkyWay?.available && skyPainter?.backend!=='canvas'));
   if (!visible || !skyPainter) {
     if (lastSky) sky.clearRect(0, 0, w, h);
     lastSky = null;
@@ -611,13 +611,13 @@ function drawSky(w, h, ratio) {
   }
   const sample =
     skyPainter.backend === 'canvas' && (rotation.rotating || drag) ? Math.min(1, 700 / w) : 1;
-  const key = [w, h, ratio, sample, camera.yaw, camera.tilt].join('/');
+  const key = [w, h, ratio, sample, camera.yaw, camera.tilt, camera.scale, camera.center, skyPainter.backend, globalThis.XYZMilkyWay?.available].join('/');
   if (key === lastSky) return;
   lastSky = key;
   sky.clearRect(0, 0, w, h);
   sky.save();
   sky.scale(1 / sample, 1 / sample);
-  skyPainter(sky, w * sample, h * sample, camera.yaw, camera.tilt);
+  skyPainter(sky, w * sample, h * sample, camera.yaw, camera.tilt, camera);
   sky.restore();
 }
 function birthSite(e) {

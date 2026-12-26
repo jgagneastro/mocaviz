@@ -650,7 +650,9 @@ function renderXyzuvw() {
   traces.push(...overlayTraces(axes, overlayRows));
   traces.push(...associationCenterLabelTraces(rows, colormap, ranges, showAxes));
   const layout = xyzuvwLayout(axes, xuvState.displayedRows, ranges, showAxes);
-  Plotly.react(xuvEl["xuv-plot"], traces, layout, plotConfig("mocadb_xyzuvw_fast"));
+  const spatial = axes.join("") === "xyz";
+  Plotly.react(xuvEl["xuv-plot"], traces, globalThis.XYZPlotSky.layout(layout, spatial), plotConfig("mocadb_xyzuvw_fast"))
+    .then(() => globalThis.XYZPlotSky.attach(xuvEl["xuv-plot"], spatial));
   bindXyzuvwPlotEvents();
   const cacheText = xuvState.payload.cache?.hit ? " from cache" : "";
   const truncatedText = xuvState.payload.meta?.truncated ? `, truncated at ${Number(xuvState.payload.meta.max_objects || 0).toLocaleString()}` : "";
@@ -674,7 +676,9 @@ function renderXyz2() {
     const payload = xuvState.payloads[panel.key];
     const output = buildXyzuvwPanel(panel.axes, payload, showAxes, colormap, panel.key);
     const plotEl = xuvEl[panel.plotId];
-    Plotly.react(plotEl, output.traces, output.layout, plotConfig(`mocadb_xyz2_${panel.key}`));
+    const spatial = panel.key === "xyz";
+    Plotly.react(plotEl, output.traces, globalThis.XYZPlotSky.layout(output.layout, spatial), plotConfig(`mocadb_xyz2_${panel.key}`))
+      .then(() => globalThis.XYZPlotSky.attach(plotEl, spatial));
     bindXyzuvwPlotEvents(plotEl, panel.key, panel.axes);
     return { ...panel, ...output };
   });

@@ -1,3 +1,4 @@
+import "./milky-way.js?v=mw261226a";
 import {threeMotion} from "/design/three-motion.mjs";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -443,7 +444,11 @@ function updateGalaxyBackground() {
   const { camera, controls, galaxyMesh } = xuvState.three;
   if (!camera || !controls || !galaxyMesh) return;
   const visible = isGalaxyBackgroundActive();
-  if (!visible) {
+  const {scene,renderer} = xuvState.three;
+  const painted = globalThis.XYZMilkyWay.three(THREE, scene, camera, renderer.domElement, visible, {
+    target: controls.target, redraw: refreshThreeAnimation
+  });
+  if (!visible || painted) {
     galaxyMesh.visible = false;
     return;
   }

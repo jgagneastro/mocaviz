@@ -542,7 +542,9 @@ function renderMocaExplorerPlot() {
   clearTimeout(mexState.pending3dSelectionTimer);
   clearPlotSelectionEventListeners();
   mexState.suppressDeselectUntil = performance.now() + 600;
-  Plotly.react(mexEl["mex-plot"], plot.traces, plot.layout, plotConfig(`moca_explorer_${mexState.activeView}`));
+  const spatial = spec.type === "3d" && spec.axes.join("") === "xyz";
+  Plotly.react(mexEl["mex-plot"], plot.traces, globalThis.XYZPlotSky.layout(plot.layout, spatial), plotConfig(`moca_explorer_${mexState.activeView}`))
+    .then(() => globalThis.XYZPlotSky.attach(mexEl["mex-plot"], spatial));
   bindPlotSelectionEvents();
   updateMocaExplorerSummary();
 }

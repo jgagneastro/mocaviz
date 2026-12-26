@@ -53,27 +53,38 @@ export function orbit(camera={yaw:1.11,tilt:.34},{
     }
     kick();
   }
+  // Track the last intentional stroke on each axis in CSS pixels. A small
+  // lift wobble cannot change direction or refresh the time of a stopped drag.
+  function newAxis(p,t){return {p,t,v:0};}
+  function sample(axis,p,t){
+    const delta=p-axis.p,elapsed=Math.max(0,t-axis.t);
+    const reverse=delta*axis.v<0;
+    if(Math.abs(delta)<(reverse||elapsed>110&&axis.v?3:1.8))return;
+    const dt=Math.max(.008,elapsed/1000);
+    const v=clamp(delta*0.009/dt,-3.7,3.7);
+    const mix=reverse||!axis.v||elapsed>90?1:1-Math.exp(-dt/.032);
+    axis.v+=mix*(v-axis.v);
+    axis.p=p;axis.t=t;
+  }
+  function finish(axis,t){
+    const v=axis.v*clamp((110-(t-axis.t))/55,0,1);
+    return Math.abs(v)<=.015?0:v;
+  }
   function grab(e){
     if(held)return false;
     stop();vy=vp=0;
-    held={id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,first:true};
+    held={id:e.pointerId,x:e.clientX,y:e.clientY,first:true,h:newAxis(0,e.timeStamp),v:newAxis(0,e.timeStamp),yaw:camera.yaw,tilt:camera.tilt};
     return true;
   }
   function drag(e,sx=.009,sy=sx){
     if(!held||held.id!==e.pointerId)return false;
     const mx=e.clientX-held.x,my=e.clientY-held.y;
     if((held.first&&Math.hypot(mx,my)<4)||(!mx&&!my))return false;
-    // Time from the last actual movement, including when the OS repeats a
-    // stationary pointermove immediately before release.
-    const dt=Math.max(.008,(e.timeStamp-held.time)/1000);
-    const dx=mx*sx,dy=my*sy;
-    const w=held.first?1:1-Math.exp(-dt/.04);
-    camera.yaw+=dx;
-    const old=camera.tilt;
-    camera.tilt=tilt(old+dy);
-    vy+=(clamp(dx/dt,-3.7,3.7)-vy)*w;
-    vp+=(clamp((camera.tilt-old)/dt,-2.5,2.5)-vp)*w;
-    held={id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,first:false};
+    camera.yaw+=mx*sx;
+    camera.tilt=tilt(camera.tilt+my*sy);
+    held.x=e.clientX;held.y=e.clientY;held.first=false;
+    sample(held.h,(camera.yaw-held.yaw)/.009,e.timeStamp);
+    sample(held.v,(camera.tilt-held.tilt)/.009,e.timeStamp);
     draw();
     return true;
   }
@@ -83,10 +94,8 @@ export function orbit(camera={yaw:1.11,tilt:.34},{
     if(e){
       // A completed click has zero velocity. Keep it distinct from a cancelled
       // gesture, which has no release and keeps the prior sustained rate.
-      const tail=click?0:clamp((110-(e.timeStamp-held.time))/55,0,1);
-      vy*=tail;vp*=tail;
-      if(Math.abs(vy)<=.015)vy=0;
-      if(Math.abs(vp)<=.015)vp=0;
+      vy=finish(held.h,e.timeStamp);
+      vp=clamp(finish(held.v,e.timeStamp),-2.5,2.5);
       camera.spinRate=clamp(vy,-.32,.32);
       camera.coasting=!camera.autoRotate&&camera.spinRate!==0;
       vy-=camera.spinRate;

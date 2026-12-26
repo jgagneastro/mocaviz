@@ -1,11 +1,16 @@
 'use strict';
 // Load after galactic.js. Keep the square pixel scale identical on all axes.
 function mountGalacticStars(canvas,rows,{
-  panorama='milky-way.jpg',onSelect=()=>{},onCount=()=>{},onRotationChange,
-  scale=183,yaw=1.11,tilt=.34,software=false,autoRotate,speed=.065
+  panorama='milky-way.jpg',background='model',onSelect=()=>{},onCount=()=>{},onRotationChange,
+  center=[0,0,0],scale=183,yaw=1.11,tilt=.34,software=false,autoRotate,speed=.065
 }={}){
   if(!(scale>0&&Number.isFinite(scale)))throw new RangeError('Use a positive scale in pc');
-  const home={scale,yaw,tilt};
+  function checkedCenter(value){
+    if(!value||value.length!==3||!Array.from(value).every(Number.isFinite))throw new RangeError('Use three finite XYZ coordinates in pc');
+    return Array.from(value);
+  }
+  const home={scale,yaw,tilt,center:checkedCenter(center)};
+  function setCenter(value){camera.center=checkedCenter(value);schedule();}
   const camera={...home,sky:null};
   const ctx=canvas.getContext('2d');
   const colors=['#ffcf79','#ffb971','#ffa469','#ff906a','#fe7e6d','#f9757d','#f2708d',
@@ -58,7 +63,7 @@ function mountGalacticStars(canvas,rows,{
   function reset(){rotation.reset();Object.assign(camera,home);schedule();}
   function fitAll(){
     if(!stars.length)return;
-    camera.scale=1.05*stars.reduce((d,r)=>Math.max(d,Math.hypot(...r.pos)),.1);
+    camera.scale=1.05*stars.reduce((d,r)=>Math.max(d,Math.hypot(...r.pos.map((x,i)=>x-camera.center[i]))),.1);
     schedule();
   }
   function zoom(factor){
@@ -109,9 +114,9 @@ function mountGalacticStars(canvas,rows,{
   setRows(rows);
   const image=new Image();
   image.src=panorama;
-  const ready=image.decode().then(()=>{
+  const ready=image.decode().then(()=>image,()=>null).then(photo=>{
     if(disposed)return;
-    camera.sky=GalacticXYZ.skySphere(image,{software});schedule();
+    camera.sky=GalacticXYZ.skySphere(photo,{software,background,redraw:schedule});schedule();
     return camera.sky.backend;
   });
   function destroy(){
@@ -119,6 +124,6 @@ function mountGalacticStars(canvas,rows,{
     canvas.style.touchAction=previousTouch;canvas.style.cursor='';
     camera.sky=null;projected=[];stars=[];
   }
-  return {ready,setRows,zoom,fitAll,reset,destroy,
+  return {ready,setCenter,get center(){return camera.center.slice();},setBackground(mode){if(!["model","photo","dark"].includes(mode))throw new RangeError("Unknown sky");camera.background=mode;schedule();},setRows,zoom,fitAll,reset,destroy,
     get rotating(){return rotation.rotating;},setAutoRotate:rotation.setAuto};
 }

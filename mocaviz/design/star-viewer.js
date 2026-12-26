@@ -4,7 +4,7 @@ import {GalacticXYZ} from './galactic.mjs';
 // Galactic XYZ skill viewer with a shared velocity mode and model overlay.
 // Center offsets change only the camera, never the heliocentric coordinates.
 export function mountGalacticStars(canvas,rows,{
-  panorama='milky-way.jpg',onSelect=()=>{},onCount=()=>{},onRotationChange,orbit,
+  panorama='milky-way.jpg',background='model',onSelect=()=>{},onCount=()=>{},onRotationChange,orbit,
   scale=183,yaw=1.11,tilt=.34,software=false,autoRotate=true,speed=.065,
   axisNames="XYZ",unit="pc",locale="en",originLabel,paintModel,
   center=[0,0,0],canZoom=()=>true,fitExtent=0
@@ -131,9 +131,9 @@ export function mountGalacticStars(canvas,rows,{
     if(!panorama)return null;
     const image=new Image();
     image.src=panorama;
-    await image.decode();
+    const photo=await image.decode().then(()=>image,()=>null);
     if(disposed)return;
-    camera.sky=GalacticXYZ.skySphere(image,{software});schedule();
+    camera.sky=GalacticXYZ.skySphere(photo,{software,background,redraw:schedule});schedule();
     return camera.sky.backend;
   }
   const ready=loadSky();
@@ -147,7 +147,7 @@ export function mountGalacticStars(canvas,rows,{
     camera.scale=radius;
     schedule();
   }
-  return {ready,setRows,zoom,fitAll,reset,destroy,focus,redraw:schedule,
+  return {ready,setBackground(mode){if(!["model","photo","dark"].includes(mode))throw new RangeError("Unknown sky");camera.background=mode;schedule();},setRows,zoom,fitAll,reset,destroy,focus,redraw:schedule,
     points(){return projected.map(p=>[p.x,p.y,p.r.source.id])},
     highlight(ids){selection=ids;schedule()},
     select(id){selected=stars.find(r=>r.source.id===id);schedule()},

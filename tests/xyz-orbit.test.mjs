@@ -114,3 +114,19 @@ test('initially off linked plots share both flick directions and stop on a stati
     stationary();
   }
 });
+
+test('late reversal wins, lift jitter and stale horizontal motion do not',t=>{
+  const {motion,pose,event,stationary}=setup(t);
+  motion.attach(()=>{});
+  for(const sign of [-1,1]){
+    motion.grab(event(0,0,0));motion.drag(event(40*sign,0,30));
+    motion.drag(event(32*sign,0,45));motion.release(event(32*sign,0,48));
+    assert.equal(Math.sign(pose.spinRate),-sign);
+    motion.grab(event(0,0,100));motion.drag(event(40*sign,0,130));
+    motion.drag(event(39*sign,1,290));motion.release(event(39*sign,1,295));
+    stationary();
+    motion.grab(event(0,0,300));motion.drag(event(40*sign,0,330));
+    motion.drag(event(40*sign,8,480));motion.release(event(40*sign,8,485));
+    assert.equal(pose.spinRate,0);assert.equal(motion.rotating,true);
+  }
+});

@@ -27,7 +27,7 @@ export function frame(state,w,h,gutter=0,top=0,bottom=0) {
   const dist=(ortho?f*2000/size:Math.hypot(f*2000/size,1020))*span/zoom;
   const scale=f/dist;
   const warp=warpFor(state);
-  const eye=add(transform(target,warp),dir,ortho?-4500*span:-dist);
+  const eye=add(transform(target,warp),dir,ortho?-Math.max(45000,4500*span):-dist);
   return {cx,cy,w,h,dir,right,up,f,scale,ortho,eye,warp,
     project(p) {
       const d=add(transform(p,warp),eye,-1),z=dot(d,dir);
