@@ -1050,18 +1050,17 @@ function selectBestGlobalStandard(gridValues) {
   return true;
 }
 
+function chi2Score(entry) {
+  // Excluded standards have a null score. Number(null) would turn it into a perfect fit.
+  const raw = entry.reduced_chi2;
+  if (entry.chi2_eligible === false) return null;
+  if (typeof raw !== "number" && (typeof raw !== "string" || !raw.trim())) return null;
+  const score = Number(raw);
+  return Number.isFinite(score) && score >= 0 ? score : null;
+}
+
 function bestGlobalStandardEntry() {
-  const entries = sptState.comparePayload?.entries || [];
-  let best = null;
-  let bestValue = Infinity;
-  entries.forEach((entry) => {
-    const value = Number(entry.reduced_chi2);
-    if (Number.isFinite(value) && value < bestValue) {
-      best = entry;
-      bestValue = value;
-    }
-  });
-  return best;
+  return globalChi2Ranking()[0]?.entry ?? null;
 }
 
 function globalChi2Ranking() {
@@ -1078,10 +1077,10 @@ function globalChi2Ranking() {
         sourceIndex,
         grid,
         localIndex,
-        reducedChi2: Number(entry.reduced_chi2),
+        reducedChi2: chi2Score(entry),
       };
     })
-    .filter((candidate) => finiteNumber(candidate.entry.reduced_chi2))
+    .filter((candidate) => candidate.reducedChi2 !== null)
     .sort((a, b) => (
       a.reducedChi2 - b.reducedChi2
       || (gridOrder.get(a.grid) ?? Number.MAX_SAFE_INTEGER) - (gridOrder.get(b.grid) ?? Number.MAX_SAFE_INTEGER)
@@ -1332,17 +1331,7 @@ function canUseQuickStandardPreview() {
 }
 
 function bestIndexForGrid(grid) {
-  const entries = (sptState.comparePayload?.entries || []).filter((entry) => String(entry.grid) === String(grid));
-  if (!entries.length) return 0;
-  let bestIndex = 0;
-  let bestValue = Infinity;
-  entries.forEach((entry, index) => {
-    if (finiteNumber(entry.reduced_chi2) && entry.reduced_chi2 < bestValue) {
-      bestValue = entry.reduced_chi2;
-      bestIndex = index;
-    }
-  });
-  return bestIndex;
+  return globalChi2Ranking().find((candidate) => candidate.grid === String(grid))?.localIndex ?? 0;
 }
 
 function renderSpectralTyping() {
@@ -1523,8 +1512,8 @@ function renderChi2Plot(payload, selectedEntry) {
     payload.meta?.min_log_wavelength_overlap_percent
       ?? minimumLogWavelengthOverlapPercent(),
   );
-  const selectedAdjusted = adjustedEntries.find((entry) => Number(entry.moca_specid) === Number(selectedEntry.moca_specid) && String(entry.grid) === String(selectedEntry.grid));
-  const selectedTrace = selectedAdjusted && finiteNumber(selectedAdjusted.reduced_chi2) ? {
+  const selectedAdjusted = chi2Entries.find((entry) => Number(entry.moca_specid) === Number(selectedEntry.moca_specid) && String(entry.grid) === String(selectedEntry.grid));
+  const selectedTrace = selectedAdjusted ? {
       x: [selectedAdjusted.spectral_type_number],
       y: [selectedAdjusted.reduced_chi2],
       type: "scatter",
@@ -1565,8 +1554,9 @@ function renderChi2Plot(payload, selectedEntry) {
         row.grid,
         localIndexForEntry(row),
         row.log_wavelength_overlap_percent,
+        row.rawChi2,
       ]),
-      hovertemplate: "<b>%{text}</b><br>χ<sup>2</sup>: %{y:.2f}<br>mean log(λ) overlap: %{customdata[2]:.1f}%<extra></extra>",
+      hovertemplate: "<b>%{text}</b><br>χ<sup>2</sup>: %{customdata[3]:.2f}<br>mean log(λ) overlap: %{customdata[2]:.1f}%<extra></extra>",
     });
   });
   if (selectedTrace) traces.push(selectedTrace);
@@ -1628,7 +1618,9 @@ function renderChi2Plot(payload, selectedEntry) {
       y: 0.5,
       xref: "paper",
       yref: "paper",
-      text: `No templates meet the ${formatNumber(minOverlap, 0)}% minimum mean log-wavelength overlap`,
+      text: adjustedEntries.length
+        ? "No positive χ² values to show on a logarithmic axis"
+        : `No templates meet the ${formatNumber(minOverlap, 0)}% minimum mean log-wavelength overlap`,
       showarrow: false,
       font: { size: 16 },
     }],
@@ -2322,17 +2314,19 @@ function spectralCloudAlphaIsFixed() {
 }
 
 function adjustedChiEntries(entries) {
-  const out = entries.map((entry) => ({ ...entry }));
-  const finite = out.map((entry) => Number(entry.reduced_chi2)).filter((value) => Number.isFinite(value) && value >= 0).sort((a, b) => a - b);
-  if (finite.length >= 2) {
-    const smallest = finite[0];
-    const second = finite[1];
-    out.forEach((entry) => {
-      const value = Number(entry.reduced_chi2);
-      if (Number.isFinite(value) && (value === 0 || value < second / 10)) {
-        entry.reduced_chi2 = second / 10;
-      }
-    });
+  const out = [];
+  let smallestPositive = Infinity;
+  for (const entry of entries) {
+    const score = chi2Score(entry);
+    if (score === null) continue;
+    if (score > 0) smallestPositive = Math.min(smallestPositive, score);
+    out.push({ ...entry, rawChi2: score, reduced_chi2: score });
+  }
+  // Only true zeroes need a display value on a log axis. Keep all positive scores exact.
+  if (Number.isFinite(smallestPositive)) {
+    for (const entry of out) {
+      if (entry.reduced_chi2 === 0) entry.reduced_chi2 = smallestPositive / 10;
+    }
   }
   return out;
 }
