@@ -96,6 +96,8 @@ class BatchSpectralTypingChi2Tests(unittest.TestCase):
 
         self.assertTrue(summary["ok"])
         self.assertTrue(summary["meta"]["summary_only"])
+        self.assertEqual(summary["meta"]["min_log_wavelength_overlap_percent"], 30.0)
+        self.assertGreater(summary["entries"][0]["chi2_dof"], 0)
         self.assertEqual(summary["comparison"], [])
         self.assertTrue(summary["entries"])
         self.assertIn("reduced_chi2", summary["entries"][0])
@@ -105,6 +107,19 @@ class BatchSpectralTypingChi2Tests(unittest.TestCase):
         self.assertTrue(full["comparison"])
         self.assertTrue(full["entries"][0]["spectrum"])
         self.assertNotIn("summary_only", full["meta"])
+
+    def test_low_overlap_export_preserves_diagnostic_separately(self):
+        entry = {
+            "moca_specid": 4, "reduced_chi2": None, "diagnostic_reduced_chi2": 0.5,
+            "chi2_eligible": False, "log_wavelength_overlap_percent": 24.0,
+            "chi2_exclusion_reason": "insufficient_log_wavelength_overlap",
+            "chi2_n_bins": 18, "chi2_dof": 16,
+        }
+        row, = batch.chi2_rows({"entries": [entry]}, batch.BatchTask(1, (2,), "single"), {})
+        self.assertEqual(row["reduced_chi2"], "")
+        for key in entry.keys() - {"moca_specid", "reduced_chi2"}:
+            self.assertIn(key, batch.CHI2_COLUMNS)
+            self.assertEqual(row[key], entry[key])
 
     def test_batch_credentials_are_accepted_from_headers(self):
         captured = {}

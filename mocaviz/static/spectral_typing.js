@@ -8,7 +8,7 @@ const sptNormPresets = [
 ];
 const sptNormPresetByValue = new Map(sptNormPresets.map((preset) => [preset.value, preset]));
 const sptDefaultBins = 200;
-const sptDefaultMinLogWavelengthOverlapPercent = 80;
+const sptDefaultMinLogWavelengthOverlapPercent = 30;
 const sptDefaultSpecid = 450;
 const sptDefaultFixedRv = "3.1";
 const sptDefaultCloudAlpha = "1.7";
@@ -1050,13 +1050,20 @@ function selectBestGlobalStandard(gridValues) {
   return true;
 }
 
-function chi2Score(entry) {
-  // Excluded standards have a null score. Number(null) would turn it into a perfect fit.
-  const raw = entry.reduced_chi2;
-  if (entry.chi2_eligible === false) return null;
+function parseChi2(raw) {
+  // Number(null) would turn a missing score into a perfect fit.
   if (typeof raw !== "number" && (typeof raw !== "string" || !raw.trim())) return null;
   const score = Number(raw);
   return Number.isFinite(score) && score >= 0 ? score : null;
+}
+
+function chi2Score(entry) {
+  return entry.chi2_eligible === false ? null : parseChi2(entry.reduced_chi2);
+}
+
+function lowOverlapChi2(entry) {
+  return entry.chi2_eligible === false && entry.chi2_exclusion_reason === "insufficient_log_wavelength_overlap"
+    ? parseChi2(entry.diagnostic_reduced_chi2) : null;
 }
 
 function bestGlobalStandardEntry() {
@@ -1501,18 +1508,18 @@ function renderSpectrumPlot(payload, entry) {
 function renderChi2Plot(payload, selectedEntry) {
   const entries = payload.entries || [];
   const adjustedEntries = adjustedChiEntries(entries);
-  const chi2Entries = adjustedEntries.filter((entry) => (
-    finiteNumber(entry.spectral_type_number)
-    && finiteNumber(entry.reduced_chi2)
-    && Number(entry.reduced_chi2) > 0
+  const plotted = adjustedEntries.filter((entry) => (
+    finiteNumber(entry.spectral_type_number) && entry.reduced_chi2 > 0
   ));
+  const chi2Entries = plotted.filter((entry) => entry.chi2_eligible !== false);
+  const flagged = plotted.filter((entry) => entry.chi2_eligible === false);
   const grids = orderedGridValues(chi2Entries.map((entry) => entry.grid));
   const traces = [];
   const minOverlap = Number(
     payload.meta?.min_log_wavelength_overlap_percent
       ?? minimumLogWavelengthOverlapPercent(),
   );
-  const selectedAdjusted = chi2Entries.find((entry) => Number(entry.moca_specid) === Number(selectedEntry.moca_specid) && String(entry.grid) === String(selectedEntry.grid));
+  const selectedAdjusted = plotted.find((entry) => Number(entry.moca_specid) === Number(selectedEntry.moca_specid) && String(entry.grid) === String(selectedEntry.grid));
   const selectedTrace = selectedAdjusted ? {
       x: [selectedAdjusted.spectral_type_number],
       y: [selectedAdjusted.reduced_chi2],
@@ -1559,14 +1566,34 @@ function renderChi2Plot(payload, selectedEntry) {
       hovertemplate: "<b>%{text}</b><br>χ<sup>2</sup>: %{customdata[3]:.2f}<br>mean log(λ) overlap: %{customdata[2]:.1f}%<extra></extra>",
     });
   });
+  if (flagged.length) {
+    // Diagnostic points never enter a fitted curve or the ranking.
+    traces.push({
+      x: flagged.map((row) => row.spectral_type_number),
+      y: flagged.map((row) => row.reduced_chi2),
+      text: flagged.map((row) => row.label || row.spectral_type || ""),
+      type: "scatter",
+      mode: "markers",
+      name: "Low overlap · unranked",
+      marker: { symbol: "x", size: 9, color: "#98451B" },
+      customdata: flagged.map((row) => [
+        row.grid, localIndexForEntry(row), row.log_wavelength_overlap_percent, row.rawChi2,
+      ]),
+      hovertemplate: "<b>%{text}</b><br>%{customdata[0]}<br>χ<sup>2</sup>: %{customdata[3]:.2f} (unranked)<br>Overlap: %{customdata[2]:.1f}%<extra></extra>",
+    });
+  }
   if (selectedTrace) traces.push(selectedTrace);
   const finiteChi = chi2Entries.map((entry) => entry.reduced_chi2).sort((a, b) => a - b);
   const yTopCount = Math.max(1, Math.floor(finiteChi.length * 0.75));
-  const topChi = finiteChi.slice(0, yTopCount);
-  const yRange = topChi.length ? [Math.log10(Math.max(1e-12, topChi[0] * 0.85)), Math.log10(topChi[topChi.length - 1] * 1.6)] : undefined;
-  const visibleChiEntries = chiEntriesInsideRange(chi2Entries, yRange);
+  const visibleScores = finiteChi.slice(0, yTopCount).concat(flagged.map((row) => row.reduced_chi2));
+  if (selectedAdjusted) visibleScores.push(selectedAdjusted.reduced_chi2);
+  const yRange = visibleScores.length ? [
+    Math.log10(Math.min(...visibleScores)) + Math.log10(0.85),
+    Math.log10(Math.max(...visibleScores)) + Math.log10(1.6),
+  ] : undefined;
+  const visibleChiEntries = chiEntriesInsideRange(plotted, yRange);
   const finiteX = visibleChiEntries.map((entry) => entry.spectral_type_number).filter(finiteNumber);
-  const fallbackX = chi2Entries.map((entry) => entry.spectral_type_number).filter(finiteNumber);
+  const fallbackX = plotted.map((entry) => entry.spectral_type_number).filter(finiteNumber);
   const xValues = finiteX.length ? finiteX : fallbackX;
   const xMin = xValues.length ? Math.floor(Math.min(...xValues)) : 0;
   const xMax = xValues.length ? Math.ceil(Math.max(...xValues)) : 30;
@@ -1575,7 +1602,7 @@ function renderChi2Plot(payload, selectedEntry) {
   for (let value = xMin; value <= xMax; value += tickStep) tickvals.push(value);
   const yTickSpec = logTickSpecForRange(yRange);
   const layout = {
-    title: `Global goodness of fit for ${comparisonShortName(payload)} (≥${formatNumber(minOverlap, 0)}% mean log(λ) overlap)`,
+    title: `Fit to ${comparisonShortName(payload)} · ranked at ≥${formatNumber(minOverlap, 0)}% overlap`,
     paper_bgcolor: "#eeeeef",
     plot_bgcolor: "#ffffff",
     margin: { t: 44, r: 210, b: 86, l: 72 },
@@ -1613,14 +1640,14 @@ function renderChi2Plot(payload, selectedEntry) {
       font: { size: 11 },
       bgcolor: "rgba(255,255,255,0.86)",
     },
-    annotations: finiteChi.length ? [] : [{
+    annotations: plotted.length ? [] : [{
       x: 0.5,
       y: 0.5,
       xref: "paper",
       yref: "paper",
       text: adjustedEntries.length
         ? "No positive χ² values to show on a logarithmic axis"
-        : `No templates meet the ${formatNumber(minOverlap, 0)}% minimum mean log-wavelength overlap`,
+        : "No fits have enough shared bins to score",
       showarrow: false,
       font: { size: 16 },
     }],
@@ -1827,10 +1854,15 @@ function updateMetadata(payload, entry) {
         ?? minimumLogWavelengthOverlapPercent(),
       0,
     );
-    const eligibility = entry.chi2_eligible === false
-      ? `; excluded from the χ² map because it is below the ${minimum}% minimum`
-      : "; included in the χ² map";
-    parts.push(`<strong>Log-wavelength overlap:</strong> ${escapeHtml(overlap)}% of the comparison coverage${escapeHtml(eligibility)}.`);
+    parts.push(`<strong>Mean log-wavelength overlap:</strong> ${overlap}%`);
+    if (entry.chi2_exclusion_reason === "insufficient_degrees_of_freedom") {
+      parts.push("<strong>Unranked</strong> · Too few shared bins to calculate χ².");
+    } else if (entry.chi2_eligible === false) {
+      parts.push(`<strong>Low overlap</strong> · Below the ${minimum}% cutoff and excluded from ranking.`);
+    }
+    if (entry.chi2_dof > 0) {
+      parts.push(`${formatNumber(entry.chi2_n_bins, 0)} shared bins · ${formatNumber(entry.chi2_dof, 0)} degrees of freedom`);
+    }
   }
   const resolutionMatch = entry?.resolution_match;
   if (resolutionMatch?.applied) {
@@ -1931,10 +1963,10 @@ function renderEmptySpectralPlots(message) {
   updateSpectralManagementControls();
 }
 
-const spectralTypingExportColumns = ["row_type", "comparison_specid", "comparison_specids", "comparison_oid", "source_specids", "source_count", "standard_specid", "standard_oid", "grid", "spectral_type", "spectral_type_number", "wavelength_um", "normalized_flux", "normalized_flux_unc", "log_wavelength_overlap_percent", "chi2_eligible", "reduced_chi2", "correction", "best_parameters", "designation", "bibcode"];
-const spectralTypingNumericExportColumns = new Set(["comparison_specid", "comparison_oid", "source_count", "standard_specid", "standard_oid", "spectral_type_number", "wavelength_um", "normalized_flux", "normalized_flux_unc", "log_wavelength_overlap_percent", "reduced_chi2"]);
-const spectralChi2ExportColumns = ["comparison_specid", "comparison_specids", "comparison_oid", "standard_specid", "standard_oid", "grid", "spectral_type", "spectral_type_number", "log_wavelength_overlap_percent", "chi2_eligible", "reduced_chi2", "best_parameters", "designation", "bibcode"];
-const spectralChi2NumericExportColumns = new Set(["comparison_specid", "comparison_oid", "standard_specid", "standard_oid", "spectral_type_number", "log_wavelength_overlap_percent", "reduced_chi2"]);
+const spectralTypingExportColumns = ["row_type", "comparison_specid", "comparison_specids", "comparison_oid", "source_specids", "source_count", "standard_specid", "standard_oid", "grid", "spectral_type", "spectral_type_number", "wavelength_um", "normalized_flux", "normalized_flux_unc", "log_wavelength_overlap_percent", "chi2_eligible", "reduced_chi2", "diagnostic_reduced_chi2", "chi2_exclusion_reason", "chi2_n_bins", "chi2_dof", "correction", "best_parameters", "designation", "bibcode"];
+const spectralTypingNumericExportColumns = new Set(["comparison_specid", "comparison_oid", "source_count", "standard_specid", "standard_oid", "spectral_type_number", "wavelength_um", "normalized_flux", "normalized_flux_unc", "log_wavelength_overlap_percent", "reduced_chi2", "diagnostic_reduced_chi2", "chi2_n_bins", "chi2_dof"]);
+const spectralChi2ExportColumns = ["comparison_specid", "comparison_specids", "comparison_oid", "standard_specid", "standard_oid", "grid", "spectral_type", "spectral_type_number", "log_wavelength_overlap_percent", "chi2_eligible", "reduced_chi2", "diagnostic_reduced_chi2", "chi2_exclusion_reason", "chi2_n_bins", "chi2_dof", "best_parameters", "designation", "bibcode"];
+const spectralChi2NumericExportColumns = new Set(["comparison_specid", "comparison_oid", "standard_specid", "standard_oid", "spectral_type_number", "log_wavelength_overlap_percent", "reduced_chi2", "diagnostic_reduced_chi2", "chi2_n_bins", "chi2_dof"]);
 
 function exportSpectralTyping(format) {
   const rows = spectralTypingExportRows();
@@ -1999,6 +2031,10 @@ function spectralTypingExportRows() {
       log_wavelength_overlap_percent: entry.log_wavelength_overlap_percent ?? "",
       chi2_eligible: entry.chi2_eligible ?? "",
       reduced_chi2: entry.reduced_chi2 ?? "",
+      diagnostic_reduced_chi2: entry.diagnostic_reduced_chi2 ?? "",
+      chi2_exclusion_reason: entry.chi2_exclusion_reason ?? "",
+      chi2_n_bins: entry.chi2_n_bins ?? "",
+      chi2_dof: entry.chi2_dof ?? "",
       best_parameters: spectralTypingBestParameters(entry),
       designation: entry.designation || entry.object_designation || "",
       bibcode: entry.bibcode || "",
@@ -2026,6 +2062,10 @@ function spectralTypingExportRows() {
       log_wavelength_overlap_percent: candidate.log_wavelength_overlap_percent ?? "",
       chi2_eligible: candidate.chi2_eligible ?? "",
       reduced_chi2: candidate.reduced_chi2 ?? "",
+      diagnostic_reduced_chi2: candidate.diagnostic_reduced_chi2 ?? "",
+      chi2_exclusion_reason: candidate.chi2_exclusion_reason ?? "",
+      chi2_n_bins: candidate.chi2_n_bins ?? "",
+      chi2_dof: candidate.chi2_dof ?? "",
       best_parameters: spectralTypingBestParameters(candidate),
       designation: candidate.designation || candidate.object_designation || "",
       bibcode: candidate.bibcode || "",
@@ -2264,10 +2304,13 @@ function metricAnnotation(entry, payload = null) {
     ? Array.isArray(entry.spectrum_dered) && entry.spectrum_dered.length > 0
     : (!cloud || (Array.isArray(entry.spectrum_cloud) && entry.spectrum_cloud.length > 0));
   const correctionComputing = Boolean(payload?.meta?.progressive && (deredden || cloud) && !correctionReady);
-  const chi2Text = entry.chi2_eligible === false
-    ? "excluded (insufficient overlap)"
-    : (correctionComputing ? "(computing)" : formatNumber(entry.reduced_chi2, 2));
+  const score = chi2Score(entry) ?? lowOverlapChi2(entry);
+  const chi2Text = correctionComputing ? "(computing)" : formatNumber(score, 2);
   const lines = [`χ<sup>2</sup>: ${chi2Text}`];
+  if (entry.chi2_eligible === false) {
+    lines.push(entry.chi2_exclusion_reason === "insufficient_degrees_of_freedom"
+      ? "<b>Too few shared bins</b>" : "<b>Low overlap · unranked</b>");
+  }
   if (finiteNumber(entry.log_wavelength_overlap_percent)) {
     lines.push(`mean log(λ) overlap: ${formatNumber(entry.log_wavelength_overlap_percent, 1)}%`);
   }
@@ -2317,7 +2360,7 @@ function adjustedChiEntries(entries) {
   const out = [];
   let smallestPositive = Infinity;
   for (const entry of entries) {
-    const score = chi2Score(entry);
+    const score = chi2Score(entry) ?? lowOverlapChi2(entry);
     if (score === null) continue;
     if (score > 0) smallestPositive = Math.min(smallestPositive, score);
     out.push({ ...entry, rawChi2: score, reduced_chi2: score });

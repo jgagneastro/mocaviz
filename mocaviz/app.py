@@ -400,10 +400,10 @@ SPT_MASKED_REGIONS = ((1.367, 1.424), (1.86, 2.0))
 SPT_DEFAULT_NORM_REGIONS = ((0.86, 1.35), (1.445, 1.8), (2.01, 2.4))
 SPT_PRE_SMOOTHING_MIN_BINS_PER_MICRON = 200
 SPT_DEFAULT_BINS_PER_MICRON = 200
-SPT_DEFAULT_MIN_LOG_WAVELENGTH_OVERLAP_PERCENT = 80.0
+SPT_DEFAULT_MIN_LOG_WAVELENGTH_OVERLAP_PERCENT = 30.0
 SPT_LOWRES_DISPLAY_BINS_PER_MICRON = 50
 SPT_RESOLUTION_MATCH_VERSION = "resolution-match-v3"
-SPT_LOG_WAVELENGTH_OVERLAP_VERSION = "log-overlap-v2-window-mean"
+SPT_LOG_WAVELENGTH_OVERLAP_VERSION = "log-overlap-v3-shared-bins"
 SPT_GAUSSIAN_FWHM = 2.0 * math.sqrt(2.0 * math.log(2.0))
 SPT_BOXCAR_EQUIVALENT_GAUSSIAN_FWHM = SPT_GAUSSIAN_FWHM / math.sqrt(12.0)
 
@@ -5450,7 +5450,11 @@ def _spt_standard_segments(
             continue
         std_wv = std_seg["wv"].to_numpy(dtype=float)
         std_spn = std_seg["spn"].to_numpy(dtype=float)
-        interp_spn = _spt_interp_without_large_gaps(std_wv, std_spn, region["wv"])
+        # The standard is already on the comparison grid. A second interpolation
+        # would fill unsupported bins when fitting the spectral slope.
+        interp_spn = np.full(region["wv"].shape, np.nan)
+        _, comp_idx, std_idx = np.intersect1d(region["wv"], std_wv, return_indices=True)
+        interp_spn[comp_idx] = std_spn[std_idx]
         valid = np.isfinite(interp_spn) & np.isfinite(region["spn"])
         if not np.any(valid):
             segments.append(None)
@@ -5469,6 +5473,65 @@ def _spt_standard_segments(
             "std_cloud_log_ratio": np.log(std_ratio),
         })
     return segments
+
+
+def _spt_fit_statistics(
+    comparison: pd.DataFrame,
+    standard: pd.DataFrame,
+    regions: Sequence[tuple[float, float]],
+    *,
+    overlap_percent: float,
+    min_overlap_percent: float,
+    av_values: Sequence[float | None] = (),
+    rv_fixed: bool = True,
+    cloud_values: Sequence[float | None] = (),
+    cloud_alpha_fixed: bool = True,
+) -> dict[str, Any]:
+    """Compute the MOCAviz scaled residual score on the shared grid.
+
+    Each fitted window contributes its own residual sum and degrees of freedom.
+    The mean log-wavelength overlap controls ranking only. It is not a bin count.
+    """
+    wv, i, j = np.intersect1d(comparison["wv"], standard["wv"], return_indices=True)
+    residual = (
+        comparison["spn"].to_numpy(dtype=float)[i]
+        - standard["spn"].to_numpy(dtype=float)[j]
+    )
+    available = np.isfinite(wv) & np.isfinite(residual)
+    used = np.zeros(wv.size, dtype=bool)
+    dof = 0
+    for index, (lo, hi) in enumerate(regions):
+        mask = available & ~used & (wv >= lo) & (wv <= hi)
+        count = int(np.count_nonzero(mask))
+        parameters = 1  # Relative flux scale in this window.
+        if index < len(av_values) and _spt_float(av_values[index]) is not None:
+            parameters += 1 if rv_fixed else 2
+        elif index < len(cloud_values) and _spt_float(cloud_values[index]) is not None:
+            parameters += 1 if cloud_alpha_fixed else 2
+        if count <= parameters:
+            continue
+        used |= mask
+        dof += count - parameters
+
+    residual = residual[used]
+    # Keep the existing normalized-flux score scale.
+    score = _spt_float(1e3 * np.sum(residual ** 2) / dof) if dof else None
+    reason = None
+    if score is None:
+        reason = "insufficient_degrees_of_freedom"
+    elif overlap_percent + 1e-9 < min_overlap_percent:
+        reason = "insufficient_log_wavelength_overlap"
+    return {
+        "log_wavelength_overlap_percent": round(float(overlap_percent), 6),
+        "chi2_n_bins": int(residual.size),
+        "chi2_dof": dof,
+        "chi2_eligible": reason is None,
+        "chi2_exclusion_reason": reason,
+        # Preserve a null ranked value for clients that sort by this field alone.
+        "reduced_chi2": score if reason is None else None,
+        "diagnostic_reduced_chi2": score if reason is not None else None,
+        "mad": float(1e3 * np.median(np.abs(residual))) if dof else None,
+    }
 
 
 def _spt_spectrum_records(df: pd.DataFrame) -> list[dict[str, Any]]:
@@ -6285,10 +6348,6 @@ def _precompute_spt_comparison(
         log_wavelength_overlap_percent = float(
             item["log_wavelength_overlap_percent"]
         )
-        chi2_eligible = (
-            log_wavelength_overlap_percent + 1e-9
-            >= min_log_wavelength_overlap_percent
-        )
         metric_df = std_df
         if deredden:
             std_df_dered = std_df.copy()
@@ -6388,35 +6447,6 @@ def _precompute_spt_comparison(
                 cloud_tau_list = [None] * len(norm_regions_param)
                 cloud_alpha_list = [None] * len(norm_regions_param)
 
-        residuals: list[np.ndarray] = []
-        for region_min, region_max in norm_regions_param:
-            comp_seg = comparison_df[comparison_df["wv"].between(region_min, region_max)]
-            std_seg = metric_df[metric_df["wv"].between(region_min, region_max)]
-            if comp_seg.empty or std_seg.empty:
-                continue
-            interp_std = np.interp(comp_seg["wv"], std_seg["wv"], std_seg["spn"], left=np.nan, right=np.nan)
-            diff = comp_seg["spn"].to_numpy(dtype=float) - interp_std
-            diff = diff[np.isfinite(diff)]
-            if diff.size:
-                residuals.append(diff)
-        if residuals:
-            all_residuals = np.concatenate(residuals)
-            n_bands = len(norm_regions_param)
-            if deredden:
-                params = 3 * n_bands
-            elif cloud_correction:
-                params = (2 if cloud_alpha_fixed else 3) * n_bands
-            else:
-                params = n_bands
-            dof = len(all_residuals) - params if len(all_residuals) > params else len(all_residuals)
-            reduced_chi2 = float(1e3 * np.nansum(all_residuals**2) / dof) if dof > 0 else None
-            mad = float(1e3 * np.nanmedian(np.abs(all_residuals)))
-        else:
-            reduced_chi2 = None
-            mad = None
-        if not chi2_eligible:
-            reduced_chi2 = None
-
         results.append({
             "_spt_original_order": _pythonize(row.get("_spt_original_order")),
             "grid": row.get("grid"),
@@ -6449,17 +6479,15 @@ def _precompute_spt_comparison(
             "cloud_alpha_values": [_pythonize(value) for value in cloud_alpha_list],
             "cloud_alpha_fixed": bool(cloud_alpha_fixed),
             "cloud_lambda0": _pythonize(float(cloud_lambda0)),
-            "log_wavelength_overlap_percent": _pythonize(
-                round(log_wavelength_overlap_percent, 6)
+            **_spt_fit_statistics(
+                comparison_df, metric_df, norm_regions_param,
+                overlap_percent=log_wavelength_overlap_percent,
+                min_overlap_percent=min_log_wavelength_overlap_percent,
+                av_values=av_list,
+                rv_fixed=fixed_rv_value is not None and fixed_rv_value > 0,
+                cloud_values=cloud_tau_list,
+                cloud_alpha_fixed=cloud_alpha_fixed,
             ),
-            "chi2_eligible": bool(chi2_eligible),
-            "chi2_exclusion_reason": (
-                None
-                if chi2_eligible
-                else "insufficient_log_wavelength_overlap"
-            ),
-            "reduced_chi2": _pythonize(reduced_chi2),
-            "mad": _pythonize(mad),
         })
 
     results.sort(key=lambda entry: int(entry.get("_spt_original_order") if entry.get("_spt_original_order") is not None else 10**12))
@@ -6785,10 +6813,6 @@ def _mock_spt_compare(
             std_df,
             norm_regions_param,
         )
-        chi2_eligible = (
-            log_wavelength_overlap_percent + 1e-9
-            >= min_log_wavelength_overlap_percent
-        )
         spectrum_cloud = None
         cloud_tau = [None] * len(norm_regions_param)
         cloud_alpha_values = [None] * len(norm_regions_param)
@@ -6810,38 +6834,14 @@ def _mock_spt_compare(
                 if not cloud_seg.empty:
                     std_df_cloud.loc[mask, "spn"] = cloud_seg["spn"].to_numpy(dtype=float)
             metric_df = std_df_cloud
-            spectrum_cloud = _spt_spectrum_records(std_df_cloud)
-        residuals = []
-        for region_min, region_max in norm_regions_param:
-            comp_seg = comparison_df[comparison_df["wv"].between(region_min, region_max)]
-            std_seg = metric_df[metric_df["wv"].between(region_min, region_max)]
-            if comp_seg.empty or std_seg.empty:
-                continue
-            scale = _spt_scale_to_reference(
-                comp_seg["wv"], comp_seg["spn"], comp_seg["esp_calc"],
-                std_seg["wv"], std_seg["spn"], std_seg["esp_calc"],
-            )
-            if np.isfinite(scale):
-                mask = metric_df["wv"].between(region_min, region_max)
-                metric_df.loc[mask, "spn"] *= scale
-            interp_std = np.interp(comp_seg["wv"], std_seg["wv"], std_seg["spn"], left=np.nan, right=np.nan)
-            diff = comp_seg["spn"].to_numpy(dtype=float) - interp_std
-            diff = diff[np.isfinite(diff)]
-            if diff.size:
-                residuals.append(diff)
-        if residuals:
-            all_residuals = np.concatenate(residuals)
-            reduced_chi2 = float(1e3 * np.nansum(all_residuals**2) / max(1, len(all_residuals) - len(norm_regions_param)))
-        else:
-            reduced_chi2 = None
-        if not chi2_eligible:
-            reduced_chi2 = None
+            _spt_rescale_standard_to_comparison(metric_df, comparison_df, norm_regions_param)
+            spectrum_cloud = _spt_spectrum_records(metric_df)
         results.append({
             **row.to_dict(),
             "spectrum": spectrum_original,
             "spectrum_display": spectrum_display,
             "spectrum_dered": None,
-            "spectrum_cloud": _spt_spectrum_records(metric_df) if cloud_correction else spectrum_cloud,
+            "spectrum_cloud": spectrum_cloud,
             "A_V": [None] * len(norm_regions_param),
             "R_V": [None] * len(norm_regions_param),
             "cloud_tau0": [_pythonize(value) for value in cloud_tau],
@@ -6849,17 +6849,13 @@ def _mock_spt_compare(
             "cloud_alpha_values": [_pythonize(value) for value in cloud_alpha_values],
             "cloud_alpha_fixed": bool(cloud_alpha_fixed),
             "cloud_lambda0": _pythonize(float(cloud_lambda0)),
-            "log_wavelength_overlap_percent": _pythonize(
-                round(log_wavelength_overlap_percent, 6)
+            **_spt_fit_statistics(
+                comparison_df, metric_df, norm_regions_param,
+                overlap_percent=log_wavelength_overlap_percent,
+                min_overlap_percent=min_log_wavelength_overlap_percent,
+                cloud_values=cloud_tau,
+                cloud_alpha_fixed=cloud_alpha_fixed,
             ),
-            "chi2_eligible": bool(chi2_eligible),
-            "chi2_exclusion_reason": (
-                None
-                if chi2_eligible
-                else "insufficient_log_wavelength_overlap"
-            ),
-            "reduced_chi2": _pythonize(reduced_chi2),
-            "mad": None,
         })
     results.sort(key=lambda entry: int(entry.get("_spt_original_order") if entry.get("_spt_original_order") is not None else 10**12))
     for entry in results:

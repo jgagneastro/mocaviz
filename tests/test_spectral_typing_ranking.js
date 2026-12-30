@@ -59,6 +59,39 @@ test('positive scores retain their exact values even when separated by several d
   assert.equal(v.adjustedChiEntries(v.entries)[0].reduced_chi2, 0.002);
 });
 
+test('low overlap has a marked diagnostic score but cannot win or enter a grid curve', () => {
+  const v = viewer([
+    {reduced_chi2: null, diagnostic_reduced_chi2: 0.25, chi2_eligible: false,
+      chi2_exclusion_reason: 'insufficient_log_wavelength_overlap',
+      log_wavelength_overlap_percent: 22, chi2_n_bins: 14, chi2_dof: 12},
+    {reduced_chi2: 2, chi2_eligible: true},
+  ]);
+  assert.equal(v.bestGlobalStandardEntry(), v.entries[1]);
+  assert.equal(v.globalChi2Ranking().length, 1);
+  assert.equal(v.lowOverlapChi2(v.entries[0]), 0.25);
+  runInNewContext(`
+    sptEl['spt-deredden'] = sptEl['spt-cloud'] = {checked: false};
+    sptEl['spt-chi2-plot'] = {on() {}};
+    window = {mocaSpectralViewport: {bind() {}}};
+    Plotly = {react(el, traces) { globalThis.traces = traces; }};
+    plotConfig = () => ({});
+    sptState.comparePayload.meta = {specids: [5], min_log_wavelength_overlap_percent: 30};
+    renderChi2Plot(sptState.comparePayload, entries[0]);
+  `, v);
+  const diagnostic = v.traces.find(t => t.marker?.symbol === 'x');
+  assert.equal(diagnostic.y[0], 0.25);
+  assert.equal(diagnostic.customdata[0][1], 0);
+  assert.deepEqual(Array.from(v.traces.find(t => t.mode === 'lines').x), [11]);
+  const label = v.metricAnnotation(v.entries[0]).text;
+  assert.match(label, /0\.25/);
+  assert.match(label, /unranked/);
+  const exported = v.spectralTypingExportRows().find(row => row.standard_specid === 1);
+  assert.equal(exported.reduced_chi2, '');
+  assert.equal(exported.diagnostic_reduced_chi2, 0.25);
+  assert.equal(exported.chi2_eligible, false);
+  assert.equal(exported.chi2_dof, 12);
+});
+
 test('local slider indices count excluded standards in their original grids', () => {
   const v = viewer([
     {grid: 'field', reduced_chi2: 3},

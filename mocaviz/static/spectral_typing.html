@@ -123,12 +123,12 @@
             <input id="spt-norm" type="text" value="0.860-1.350, 1.445-1.800, 2.010-2.400">
           </label>
           <button id="spt-reset-norm" type="button">Reset Norm</button>
-          <label class="range-label" title="The mean of the template's per-window log-wavelength coverage fractions must reach this value to appear in the chi-squared map.">
+          <label class="range-label" title="Rank standards at or above this mean overlap. Crosses show unranked scores with less coverage.">
             <span class="range-heading">
               <span>Minimum mean log-wavelength overlap</span>
-              <output id="spt-min-overlap-output" for="spt-min-overlap">80%</output>
+              <output id="spt-min-overlap-output" for="spt-min-overlap">30%</output>
             </span>
-            <input id="spt-min-overlap" type="range" min="0" max="100" value="80" step="1">
+            <input id="spt-min-overlap" type="range" min="0" max="100" value="30" step="1">
           </label>
           <label class="checkline">
             <input id="spt-deredden" type="checkbox">
@@ -229,6 +229,7 @@
         <div class="export-actions spectral-chi2-actions">
           <button id="spt-export-chi2-csv" type="button" disabled>Download χ² table (CSV)</button>
         </div>
+        <p class="plot-hint">The χ² score is 1,000 times the sum of squared normalized flux residuals divided by the degrees of freedom. Each window contributes its shared bins minus its fitted parameters. Gaps and windows with no remaining degrees of freedom are skipped.</p>
         <div id="spt-correction-info" class="spectral-correction-info" hidden></div>
       </section>
     </main>
@@ -290,7 +291,7 @@
           <tr>
             <td><code>min_overlap</code></td>
             <td>Percentage from <code>0</code> to <code>100</code></td>
-            <td>Requires templates to cover at least this percentage of the comparison spectrum in log-wavelength space before they are included in the chi-squared map. Default is <code>80</code>.</td>
+            <td>The minimum overlap for ranking defaults to <code>30</code>%. Each comparison window contributes equally to the mean log-wavelength overlap. Crosses mark lower-coverage fits. Their scores are available for inspection but excluded from the ranking.</td>
           </tr>
           <tr>
             <td><code>deredden</code></td>
@@ -351,6 +352,6 @@
   <script src="static/brown_dwarf_spectral_features.js?v=lty-0p4-50-20260721a"></script>
   <script src="static/spectral_line_overlays.js?v=oh-pabr-depth-20260906a"></script>
   <script src="static/spectral_viewport.js?v=xzoom-autoy-20260906a"></script>
-  <script src="static/spectral_typing.js?v=api-routing-20260710a-composite-oid-20260716b-chi2-nav-20260721a-lty-features-20260721a-resolution-match-20260722a-ebv-20260723a-field-only-20260724a-ccm-optical-20260724a-chi2-export-20260727a-resolution-symbol-20260727a-overlap-20260728a-window-mean-20260823a-oh-pabr-20260830a-xzoom-autoy-20260906a-management-notes-20260908a-spherex-display-1-ranking-20261229a"></script>
+  <script src="static/spectral_typing.js?v=api-routing-20260710a-composite-oid-20260716b-chi2-nav-20260721a-lty-features-20260721a-resolution-match-20260722a-ebv-20260723a-field-only-20260724a-ccm-optical-20260724a-chi2-export-20260727a-resolution-symbol-20260727a-overlap-20260728a-window-mean-20260823a-oh-pabr-20260830a-xzoom-autoy-20260906a-management-notes-20260908a-spherex-display-1-ranking-20261229b"></script>
 </body>
 </html>
