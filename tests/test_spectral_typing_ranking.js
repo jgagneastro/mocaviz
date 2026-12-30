@@ -59,6 +59,15 @@ test('positive scores retain their exact values even when separated by several d
   assert.equal(v.adjustedChiEntries(v.entries)[0].reduced_chi2, 0.002);
 });
 
+test('a wide range of scores has readable log ticks on initial display and zoom', () => {
+  const v = viewer([]);
+  const ticks = v.logTickSpecForRange([-11.86, 2.42]);
+  assert.deepEqual(Array.from(ticks.tickvals), [-10, -8, -6, -4, -2, 0, 2].map(e => 10 ** e));
+  assert.equal(ticks.ticktext[0], '10<sup>−10</sup>');
+  assert.equal(ticks.ticktext[5], '1');
+  assert.ok(v.logTickSpecForRange([0, 1]).tickvals.includes(3));
+});
+
 test('low overlap has a marked diagnostic score but cannot win or enter a grid curve', () => {
   const v = viewer([
     {reduced_chi2: null, diagnostic_reduced_chi2: 0.25, chi2_eligible: false,

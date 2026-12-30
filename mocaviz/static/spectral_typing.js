@@ -2448,6 +2448,18 @@ function logTickSpecForRange(logRange) {
   const maxLog = Math.max(Number(logRange[0]), Number(logRange[1]));
   if (!Number.isFinite(minLog) || !Number.isFinite(maxLog)) return { tickvals: [], ticktext: [] };
   const span = maxLog - minLog;
+  // A near-perfect match and a low-overlap marker can span many decades.
+  // Keep both visible without stacking labels on top of one another.
+  if (span > 5) {
+    const step = Math.ceil(span / 10);
+    const tickvals = [];
+    const ticktext = [];
+    for (let exponent = Math.ceil(minLog / step) * step; exponent <= maxLog; exponent += step) {
+      tickvals.push(10 ** exponent);
+      ticktext.push(exponent === 0 ? "1" : `10<sup>${String(exponent).replace("-", "−")}</sup>`);
+    }
+    return { tickvals, ticktext };
+  }
   const mantissas = span <= 1.4 ? [1, 2, 3, 4, 5, 6, 7, 8, 9] : span <= 2.4 ? [1, 2, 3, 5] : [1, 3];
   const minValue = 10 ** minLog;
   const maxValue = 10 ** maxLog;
